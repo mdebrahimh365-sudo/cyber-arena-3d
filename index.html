@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Cyber Arena 3D</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="hud" class="hidden">
+  <div id="score"></div>
+  <div id="moveZone" class="zone"><div class="stick"><i></i></div></div>
+  <div id="aimZone" class="zone"><div class="stick"><i></i></div></div>
+  <button id="dash">Dash</button>
+</div>
+<div id="lobby" class="screen">
+  <h1>Cyber Arena 3D</h1>
+  <p>First to 10 kills wins. Left thumb moves, right thumb aims and fires.</p>
+  <button id="create">Create Room</button>
+  <div id="room" class="hidden"><b id="code"></b><button id="copy">Copy Code</button></div>
+  <div class="row"><input id="joinCode" maxlength="5" placeholder="Room ID" autocomplete="off" autocapitalize="characters"><button id="join">Join Room</button></div>
+  <button id="practice">Practice vs AI Bot</button>
+  <p id="status"></p>
+</div>
+<div id="over" class="screen hidden">
+  <h1 id="result"></h1>
+  <button id="again">Play Again</button>
+  <button id="menu">Main Menu</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
