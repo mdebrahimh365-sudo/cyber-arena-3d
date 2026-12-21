@@ -1,45 +1,34 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Battle Island 3D</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="c"></canvas>
-
+<div id="touch"></div>
 <div id="lobby">
-  <h1>BATTLE ISLAND <b>3D</b></h1>
-  <button id="solo">Solo match</button>
-  <button id="host">Host room</button>
-  <div class="row"><input id="code" placeholder="Room code" maxlength="4" inputmode="numeric"><button id="join">Join</button></div>
-  <p id="lmsg">Best played in landscape.</p>
-  <button id="go" hidden>Start match</button>
+  <h1>Battle Island</h1>
+  <input id="name" maxlength="12" value="Player">
+  <p>Solo vs bots. Swipe to inspect your soldier.</p>
+  <div id="skins"></div>
+  <button id="start">START</button>
 </div>
-
 <div id="hud" hidden>
-  <div id="look"></div>
-  <canvas id="map" width="120" height="120"></canvas>
-  <div id="info"><span id="alive"></span> <span id="kills"></span><div id="zt"></div></div>
-  <div id="cross"></div><div id="hm">✕</div><div id="msg"></div><div id="dm"></div>
-  <div id="wp"></div>
-  <div id="bars"><div class="bar"><i id="hp"></i></div><div class="bar"><i id="ar"></i></div></div>
-  <div id="stick"><div id="knob"></div></div>
-  <button id="fire" class="b">FIRE</button>
-  <button id="ads" class="b">ADS</button>
-  <button id="jump" class="b">JUMP</button>
-  <button id="crch" class="b">CROUCH</button>
-  <button id="rld" class="b">RELOAD</button>
-  <button id="med" class="b">MEDKIT</button>
-  <button id="loot" class="b">LOOT</button>
+  <div id="top"></div><div id="feed"></div>
+  <canvas id="map" width="110" height="110"></canvas>
+  <div id="cross">+</div><div id="hurt"></div>
+  <div id="joy"><i></i></div>
+  <div id="stats"></div>
+  <div id="btns">
+    <button id="fire">Fire</button><button id="jump">Jump</button><button id="scope">Scope</button>
+    <button id="crouch">Crouch</button><button id="reload">Reload</button><button id="med">Medkit</button>
+    <button id="gloo">Gloo</button><button id="pick">Pickup</button><button id="auto">Auto loot: on</button>
+  </div>
 </div>
-
-<div id="end" hidden><h2 id="et"></h2><p id="ek"></p><button onclick="location.reload()">Play again</button></div>
-<div id="rot">Rotate your phone to landscape</div>
-
+<div id="end" hidden><h1 id="result"></h1><p id="summary"></p><button id="again">Play again</button></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.2/dist/peerjs.min.js"></script>
 <script src="game.js"></script>
 </body>
 </html>
