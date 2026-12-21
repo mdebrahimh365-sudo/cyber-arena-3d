@@ -56,3 +56,11 @@ input{user-select:text;-webkit-user-select:text;width:120px}
 #buy p{grid-column:1/-1;text-align:center}
 #count{left:calc(max(8px,env(safe-area-inset-left)) + 118px);top:10px}
 #sprint{left:max(48px,env(safe-area-inset-left));bottom:148px}
+#prone{right:232px;bottom:10px}
+#frag{left:232px;bottom:12px}
+#smoke{left:292px;bottom:12px}
+#drive{right:232px;bottom:74px}
+#gas{right:36px;bottom:90px;width:80px;height:80px}
+#brake{right:132px;bottom:30px;width:70px;height:70px}
+#stats{bottom:70px}
+#gear2{bottom:92px;left:50%;transform:translateX(-50%);font-size:11px;white-space:nowrap;pointer-events:none}
