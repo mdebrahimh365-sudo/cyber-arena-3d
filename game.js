@@ -1,17 +1,18 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const rand = (a, b) => a + Math.random() * (b - a);
+const cfg = Object.assign({ q: 'SMOOTH', fps: 60, show: false, sens: 1, scope: 1, sniper: 1, sfx: 1, music: 0.5 }, JSON.parse(localStorage.getItem('bi-cfg') || '{}'));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /* ---------- Audio ---------- */
 let ac;
-function beep(from, to, dur, type = 'sawtooth', vol = 0.1) {
-  if (!ac) return;
+function beep(from, to, dur, type = 'sawtooth', vol = 0.1, level = cfg.sfx) {
+  if (!ac || !+level) return;
   const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
   o.type = type;
   o.frequency.setValueAtTime(from, t);
   o.frequency.exponentialRampToValueAtTime(to, t + dur);
-  g.gain.setValueAtTime(vol, t);
+  g.gain.setValueAtTime(vol * level, t);
   g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   o.connect(g);
   g.connect(ac.destination);
@@ -20,7 +21,7 @@ function beep(from, to, dur, type = 'sawtooth', vol = 0.1) {
 }
 
 /* ---------- Scene ---------- */
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: cfg.q !== 'SMOOTH', powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.3));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -44,7 +45,7 @@ const sun = new THREE.DirectionalLight(0xffd59a, 2.6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.normalBias = 0.04;
-Object.assign(sun.shadow.camera, { left: -35, right: 35, top: 35, bottom: -35, far: 150 });
+Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, far: 150 });
 scene.add(sun, sun.target);
 
 const mats = {};
@@ -309,8 +310,9 @@ function scatter(geo, color, count, sx, sy) {
   }
   inst.receiveShadow = true;
   scene.add(inst);
+  return inst;
 }
-scatter(new THREE.ConeGeometry(1, 1, 5), 0x6d9c38, 3000, 0.18, 0.55);
+const tufts = scatter(new THREE.ConeGeometry(1, 1, 5), 0x6d9c38, 3000, 0.18, 0.55);
 scatter(leafGeo, 0x376d2c, 110, 0.8, 0.9);
 // Spawn island (x = 300) and lobby platform (x = -300)
 box(44, 0.5, 44, 0x9a7b52, 300, -0.25, 0);
@@ -322,6 +324,7 @@ for (const [x, z] of [[292, -8], [308, 6], [296, 12]]) solid(2.5, 2, 2.5, 0xb886
 mesh(new THREE.CylinderGeometry(3, 3.4, 0.6, 24), 0x2c3440, -300, -0.3, 0);
 mesh(new THREE.TorusGeometry(3.05, 0.08, 6, 40), new THREE.MeshBasicMaterial({ color: 0xffb300 }), -300, 0.02, 0).rotation.x = Math.PI / 2;
 
+const world = scene.children.slice();
 const plane = new THREE.Group();
 box(4, 3.5, 18, 0x66705c, 0, 0, 0, plane);
 box(26, 0.3, 4, 0x58614f, 0, 1, 1, plane);
@@ -339,6 +342,47 @@ const capsule = (r, l) => caps[r + '_' + l] || (caps[r + '_' + l] = new THREE.Ca
 const dome = new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.6);
 const visorGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.11, 20, 1, true, -1, 2);
 const visorMat = new THREE.MeshStandardMaterial({ color: 0x66b8d8, metalness: 1, roughness: 0.05, side: THREE.DoubleSide });
+const vcMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+// Merges meshes that can share a material into one draw call
+function bake(meshes, parent, isWorld) {
+  const buckets = new Map();
+  for (const m of meshes) {
+    const a = m.material;
+    const plain = a.isMeshStandardMaterial && !a.map && !a.bumpMap && !a.transparent && !a.metalness && !a.side && !a.emissive.getHex();
+    const material = plain && (isWorld || !m.userData.owner) ? vcMat : a;
+    const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    if (isWorld) m.updateWorldMatrix(true, false);
+    else m.updateMatrix();
+    geo.applyMatrix4(isWorld ? m.matrixWorld : m.matrix);
+    if (material === vcMat) {
+      const col = new Float32Array(geo.attributes.position.count * 3);
+      for (let i = 0; i < col.length; i += 3) a.color.toArray(col, i);
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
+    const cell = isWorld ? Math.floor(m.matrixWorld.elements[12] / 200) + ':' + Math.floor(m.matrixWorld.elements[14] / 200) : '';
+    const key = material.uuid + cell + !!m.userData.head;
+    if (!buckets.has(key)) buckets.set(key, { material, data: m.userData, list: [] });
+    buckets.get(key).list.push(geo);
+    m.removeFromParent();
+  }
+  for (const { material, data, list } of buckets.values()) {
+    const out = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'uv', 'color']) {
+      if (!list[0].attributes[name]) continue;
+      const array = new Float32Array(list.reduce((n, g) => n + g.attributes[name].array.length, 0));
+      let at = 0;
+      for (const g of list) {
+        array.set(g.attributes[name].array, at);
+        at += g.attributes[name].array.length;
+      }
+      out.setAttribute(name, new THREE.BufferAttribute(array, list[0].attributes[name].itemSize));
+    }
+    const merged = mesh(out, material, 0, 0, 0, parent);
+    Object.assign(merged.userData, data);
+  }
+}
+const blobGeo = new THREE.CircleGeometry(0.6, 12).rotateX(-Math.PI / 2);
+const blobMat = new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.35, depthWrite: false });
 const canopyGeo = new THREE.CylinderGeometry(2.4, 2.4, 1.6, 20, 1, true, -0.9, 1.8).rotateX(-Math.PI / 2);
 const canopyMat = new THREE.MeshStandardMaterial({ color: 0x56633a, side: THREE.DoubleSide });
 const cordMat = new THREE.LineBasicMaterial({ color: 0x1b1b1b });
@@ -408,6 +452,13 @@ function soldier(skin, name) {
   scene.add(g);
   const s = { helmet, gun, chute, landed: true, path: [], stuck: 0, recoil: 0, g, body, legs, arms, name, x: 0, y: 0, z: 0, yaw: 0, hp: 100, shield: 0, cool: 0, alive: true, walk: 0, idle: rand(0, 6) };
   g.traverse(o => { o.userData.owner = s; });
+  const groups = [];
+  body.traverse(o => { if (o.isGroup) groups.push(o); });
+  groups.forEach(p => bake(p.children.filter(o => o.isMesh && o !== helmet), p));
+  s.lod = mesh(capsule(0.35, 1.1), skin, 0, 1, 0, g, false);
+  s.blob = mesh(blobGeo, blobMat, 0, 0.05, 0, g, false);
+  s.lod.visible = false;
+  s.lod.raycast = s.blob.raycast = () => {};
   return s;
 }
 function animate(s, moving, dt, crouched) {
@@ -434,6 +485,7 @@ function animate(s, moving, dt, crouched) {
   s.body.position.z = s.prone ? -0.9 : 0;
   if (s.prone) s.body.rotation.x = 1.45, s.body.position.y = 0.2;
   s.g.position.set(s.x, s.y, s.z);
+  s.blob.visible = cfg.q === 'SMOOTH' && !s.chute.visible;
   s.g.rotation.y = s.yaw;
 }
 
@@ -598,18 +650,25 @@ const ray = new THREE.Raycaster(), dir = new THREE.Vector3();
 const glowMat = new THREE.MeshBasicMaterial({ color: 0xffd36b, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
 const flash = new THREE.PointLight(0xffb347, 0, 12);
 scene.add(flash);
+const tracers = Array.from({ length: 10 }, () => {
+  const line = new THREE.Mesh(boxGeo, glowMat), muzzle = new THREE.Mesh(sphere, glowMat);
+  line.visible = muzzle.visible = false;
+  scene.add(line, muzzle);
+  return { line, muzzle, life: 0 };
+});
+let nextTracer = 0;
 function tracer(a, b) {
-  const t = new THREE.Mesh(boxGeo, glowMat), muzzle = new THREE.Mesh(sphere, glowMat);
-  t.position.copy(a).lerp(b, 0.5);
-  t.scale.set(0.05, 0.05, a.distanceTo(b));
-  t.lookAt(b);
-  muzzle.position.copy(a).lerp(b, Math.min(1, 1 / a.distanceTo(b)));
-  muzzle.scale.setScalar(0.22);
-  flash.position.copy(muzzle.position);
+  const t = tracers[nextTracer++ % tracers.length], length = a.distanceTo(b);
+  t.line.position.copy(a).lerp(b, 0.5);
+  t.line.scale.set(0.05, 0.05, length);
+  t.line.lookAt(b);
+  t.muzzle.position.copy(a).lerp(b, Math.min(1, 1 / length));
+  t.muzzle.scale.setScalar(0.22);
+  t.line.visible = t.muzzle.visible = true;
+  t.life = 0.06;
+  flash.position.copy(t.muzzle.position);
   flash.intensity = 40;
-  scene.add(t, muzzle);
-  setTimeout(() => scene.remove(t, muzzle), 60);
-  burst(b, 0xffc14d, 5);
+  burst(b, 0xffc14d, 4);
 }
 function shoot() {
   if (!me.alive || me.cool > 0 || reloading > 0) return;
@@ -696,7 +755,8 @@ $('touch').addEventListener('pointermove', e => {
   p.y = e.clientY;
   if (state === 'lobby') lobbySpin += dx * 0.012;
   else {
-    const sens = scoped ? 0.002 : 0.006;
+    const sniper = me.zoom > 2 || slots[slot]?.type === 'awm';
+    const sens = scoped ? 0.002 * (sniper ? cfg.sniper : cfg.scope) : 0.006 * cfg.sens;
     yaw -= dx * sens;
     pitch = clamp(pitch + dy * sens, state === 'plane' ? -0.2 : -0.9, 1.45);
   }
@@ -729,7 +789,7 @@ press('med', () => {
     beep(400, 800, 0.3, 'sine');
   }
 });
-document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', e => { if (e.target.type !== 'range') e.preventDefault(); }, { passive: false });
 document.addEventListener('contextmenu', e => e.preventDefault());
 $('again').onclick = () => location.reload();
 function sound() { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); }
@@ -854,7 +914,12 @@ function updateBot(b, dt) {
     }
   }
   b.cool -= dt;
-  if (mode === 'br' && !ground) b.g.visible = Math.hypot(b.x - me.x, b.z - me.z) < 130;
+  if (mode === 'br') {
+    const d = Math.hypot(b.x - me.x, b.z - me.z);
+    b.g.visible = d < 130;
+    b.body.visible = d < (cfg.q === 'SMOOTH' ? 28 : 55);
+    b.lod.visible = !b.body.visible;
+  }
   let target = null, best = b.weapon === 'sg' ? 16 : 32;
   if (state === 'play' && clock > 8) for (const o of bots.concat(me)) {
     const d = Math.hypot(o.x - b.x, o.z - b.z);
@@ -973,17 +1038,33 @@ function hud() {
 }
 
 /* ---------- Main loop ---------- */
-let boom = 6;
+let boom = 6, due = 0, frames = 0, since = 0, hudTick = 0;
+const _head = new THREE.Vector3(), _to = new THREE.Vector3();
+function think(b, dt) {
+  b.acc = (b.acc || 0) + dt;
+  if (!b.remote && b.acc < 1 / 16 && Math.hypot(b.x - me.x, b.z - me.z) > 30) return;
+  updateBot(b, b.acc);
+  b.acc = 0;
+}
 const time = new THREE.Clock(), look = new THREE.Vector3();
 function frame() {
   requestAnimationFrame(frame);
+  const now = performance.now();
+  if (now < due - 2) return;
+  due = Math.max(due + 1000 / cfg.fps, now);
+  frames++;
+  if (now - since > 500) {
+    $('fps').textContent = `${Math.round(frames * 1000 / (now - since))} FPS, ${renderer.info.render.calls} draw calls`;
+    frames = 0;
+    since = now;
+  }
   const dt = Math.min(time.getDelta(), 0.05);
   if (state === 'lobby') {
     me.yaw = lobbySpin;
     animate(me, false, dt, false);
     camera.position.set(-300, 1.9, 4.6);
     camera.lookAt(-300, 1.2, 0);
-  } else if (state !== 'end') {
+  } else if (state !== 'end' && ($('settings').hidden || conn)) {
     me.cool -= dt;
     const w = slots[slot];
     if (reloading > 0 && (reloading -= dt) <= 0 && w) {
@@ -1001,7 +1082,7 @@ function frame() {
     }
     if (state !== 'plane' && state !== 'buy' && me.alive) car ? drive(dt) : movePlayer(dt);
     throwables(dt);
-    if (state !== 'buy' && state !== 'round') bots.forEach(b => { if (b.alive) updateBot(b, dt); });
+    if (state !== 'buy' && state !== 'round') bots.forEach(b => { if (b.alive) think(b, dt); });
     else if ((timer -= dt) <= 0) state === 'buy' ? fight() : startRound();
     if (conn && (sync -= dt) <= 0) {
       sync = 0.07;
@@ -1019,7 +1100,7 @@ function frame() {
     camera.position.y += flying ? 0 : me.prone ? 0.8 : crouch ? 1.6 : 2.1;
     camera.position.y = Math.max(0.4, camera.position.y);
     if (!flying) {
-      const head = new THREE.Vector3(p.x, p.y + (me.prone ? 0.8 : 1.7), p.z), to = camera.position.clone().sub(head), len = to.length();
+      const head = _head.set(p.x, p.y + (me.prone ? 0.8 : 1.7), p.z), to = _to.copy(camera.position).sub(head), len = to.length();
       ray.set(head, to.normalize());
       ray.near = 0;
       ray.far = len + 0.3;
@@ -1032,7 +1113,7 @@ function frame() {
     camera.lookAt(look.copy(camera.position).add(dir));
     const fov = scoped && !flying ? [48, 40, 18, 9][me.zoom] : 65;
     if (camera.fov !== fov) camera.fov = fov, camera.updateProjectionMatrix();
-    hud();
+    if ((hudTick -= dt) <= 0) hudTick = 0.1, hud();
   }
   const focus = state === 'plane' ? plane.position : me.g.position;
   sun.position.set(focus.x + 30, 60, focus.z + 20);
@@ -1091,15 +1172,21 @@ foam.rotation.x = -Math.PI / 2;
 const stripes = canvasTex(256, '#246', (x, n) => speckle(x, n, 60, ['#9df'], 3, 60), 1);
 stripes.repeat.set(40, 2);
 Object.assign(zoneWall.material, { map: stripes, opacity: 0.45, blending: THREE.AdditiveBlending });
-const particles = [], fxMats = {};
+const particles = [], spare = [], fxMats = {};
 function burst(at, color, count, size = 0.05, gravity = 12, speed = 3) {
   const m = fxMats[color] || (fxMats[color] = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false }));
-  for (let i = 0; i < count; i++) {
-    const p = new THREE.Mesh(sphere, m);
-    p.position.copy(at);
-    p.scale.setScalar(size);
-    scene.add(p);
-    particles.push({ p, gravity, life: gravity < 0 ? 2 : 0.4, v: new THREE.Vector3(rand(-speed, speed), rand(0, speed), rand(-speed, speed)) });
+  const limit = cfg.q === 'SMOOTH' ? 35 : 100;
+  for (let i = 0; i < count && particles.length < limit; i++) {
+    const q = spare.pop() || { p: new THREE.Mesh(sphere, m), v: new THREE.Vector3() };
+    if (!q.p.parent) scene.add(q.p);
+    q.p.visible = true;
+    q.p.material = m;
+    q.p.position.copy(at);
+    q.p.scale.setScalar(size);
+    q.v.set(rand(-speed, speed), rand(0, speed), rand(-speed, speed));
+    q.gravity = gravity;
+    q.life = gravity < 0 ? 2 : 0.4;
+    particles.push(q);
   }
 }
 let elapsed = 0, smoke = 0;
@@ -1114,30 +1201,62 @@ function effects(dt) {
   flash.intensity = Math.max(0, flash.intensity - 600 * dt);
   if ((smoke -= dt) <= 0) {
     smoke = 0.2;
+    for (const l of loot) l.g.visible = l.air || Math.hypot(l.g.position.x - camera.position.x, l.g.position.z - camera.position.z) < 45;
     for (const l of loot) if (l.air) burst(l.g.position, 0xe0533d, 1, 0.45, -1.5, 0.6);
   }
   for (let i = particles.length - 1; i >= 0; i--) {
     const q = particles[i];
     q.v.y -= q.gravity * dt;
     q.p.position.addScaledVector(q.v, dt);
-    if ((q.life -= dt) <= 0) scene.remove(q.p), particles.splice(i, 1);
+    if ((q.life -= dt) <= 0) q.p.visible = false, spare.push(q), particles.splice(i, 1);
   }
+  for (const t of tracers) if ((t.life -= dt) <= 0) t.line.visible = t.muzzle.visible = false;
 }
-const quality = { SMOOTH: [1.1, 1024], HD: [1.6, 2048], MAX: [2.5, 2048] };
-function setQuality(q) {
-  if (!quality[q]) q = 'HD';
-  const [ratio, shadow] = quality[q];
+// pixel ratio cap, shadow size, view distance
+const presets = { SMOOTH: [0.75, 0, 200], STANDARD: [1, 1024, 300], ULTRA: [1.25, 2048, 600] };
+function applySettings() {
+  const [ratio, shadow, far] = presets[cfg.q] || presets.SMOOTH;
   renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
   resize();
-  sun.shadow.mapSize.set(shadow, shadow);
-  if (sun.shadow.map) sun.shadow.map.dispose();
-  sun.shadow.map = null;
-  localStorage.setItem('bi-q', q);
-  document.querySelectorAll('[data-q]').forEach(b => b.classList.toggle('on', b.dataset.q === q));
+  sun.castShadow = shadow > 0;
+  if (shadow && sun.shadow.mapSize.x !== shadow) {
+    sun.shadow.mapSize.set(shadow, shadow);
+    if (sun.shadow.map) sun.shadow.map.dispose();
+    sun.shadow.map = null;
+  }
+  camera.far = far;
+  camera.updateProjectionMatrix();
+  scene.fog.near = far * 0.3;
+  scene.fog.far = far * 0.95;
+  sky.scale.setScalar(Math.min(1, far * 0.9 / 500));
+  tufts.count = cfg.q === 'SMOOTH' ? 500 : 3000;
+  $('fps').hidden = !cfg.show;
+  localStorage.setItem('bi-cfg', JSON.stringify(cfg));
 }
-$('gear').onclick = () => { $('gfx').hidden = !$('gfx').hidden; };
-document.querySelectorAll('[data-q]').forEach(b => { b.onclick = () => setQuality(b.dataset.q); });
-setQuality(localStorage.getItem('bi-q'));
+document.querySelectorAll('[data-k]').forEach(el => {
+  const k = el.dataset.k, check = el.type === 'checkbox';
+  el[check ? 'checked' : 'value'] = cfg[k];
+  el.oninput = () => {
+    cfg[k] = check ? el.checked : k === 'q' ? el.value : +el.value;
+    applySettings();
+  };
+});
+document.querySelectorAll('[data-tab]').forEach(b => {
+  b.onclick = () => document.querySelectorAll('.tab').forEach(t => { t.hidden = t.id !== b.dataset.tab; });
+});
+$('gear').onclick = $('pause').onclick = () => {
+  $('settings').hidden = false;
+  firing = false;
+};
+$('done').onclick = () => { $('settings').hidden = true; };
+document.addEventListener('pointerdown', () => { sound(); }, { once: true });
+let note = 0;
+setInterval(() => {
+  if (state !== 'lobby') return;
+  const f = [220, 277, 330, 440, 330, 277][note++ % 6];
+  beep(f, f, 0.38, 'triangle', 0.07, cfg.music);
+}, 400);
+applySettings();
 equip(me, 'ak');
 /* ---------- Vehicles, gear and throwables ---------- */
 Object.assign(me, { vest: 0, helm: 0, zoom: 0, boost: 0, prone: false });
@@ -1276,6 +1395,7 @@ function throwables(dt) {
 /* ---------- Clash Squad and 1v1 ---------- */
 let mode = 'br', score = [0, 0], cash = 0, side = 0, conn = null, peer = null, sync = 0;
 const price = { ak: 1200, sg: 1000, awm: 2500, m4: 1400, frag: 300, smoke: 200, vest: 600, med: 300, gloo: 200 };
+const mark = scene.children.length;
 box(62, 0.5, 46, 0x9a9a92, 0, -0.25, 400);
 for (const k of [-1, 1]) {
   solid(61, 3, 0.5, 0xd9a58b, 0, 1.5, 400 + k * 22);
@@ -1285,6 +1405,7 @@ for (const k of [-1, 1]) {
   solid(2.4, 2, 2.4, 0xb8863b, k * 18, 1, 400 - k * 5);
 }
 solid(4, 3, 4, 0xc9d6df, 0, 1.5, 400);
+world.push(...scene.children.slice(mark));
 function send(msg) { if (conn && conn.open) conn.send(msg); }
 function place(s, team, x, z) {
   Object.assign(s, { team, x, z, y: 0, hp: 100, shield: s === me && s.alive ? s.shield : 0, alive: true, landed: true, jumped: true, path: [], cool: 0, yaw: team === side ? Math.PI / 2 : -Math.PI / 2 });
@@ -1426,4 +1547,7 @@ $('start').onclick = () => {
   if (picked === 'br') startBR();
   else startArena('cs');
 };
+bake(world.flatMap(o => o.isGroup ? o.children.slice() : o).filter(o => o.isMesh && !o.isInstancedMesh), scene, true);
+canopies.length = 0;
+cars.forEach(c => bake(c.g.children.slice(), c.g));
 frame();

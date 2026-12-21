@@ -64,3 +64,10 @@ input{user-select:text;-webkit-user-select:text;width:120px}
 #brake{right:132px;bottom:30px;width:70px;height:70px}
 #stats{bottom:70px}
 #gear2{bottom:92px;left:50%;transform:translateX(-50%);font-size:11px;white-space:nowrap;pointer-events:none}
+#hud #pause{left:50%;top:4px;transform:translateX(-50%);font-size:16px}
+#fps{position:fixed;z-index:4;left:50%;top:40px;transform:translateX(-50%);font-size:11px;pointer-events:none}
+#settings{position:fixed;z-index:5;inset:0;margin:auto;width:340px;height:230px;padding:12px;background:#111a24f7;border:2px solid #ffc43d;border-radius:10px}
+#settings nav{display:flex;gap:6px;justify-content:center;margin-bottom:12px}
+#settings label{display:flex;justify-content:space-between;align-items:center;margin:14px 0;font-size:13px}
+#settings input[type=range]{width:170px;touch-action:pan-x}
+#settings select{font-size:13px;padding:6px}
