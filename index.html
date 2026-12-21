@@ -1,34 +1,45 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>Cyber Arena 3D</title>
+<title>Battle Island 3D</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="hud" class="hidden">
-  <div id="score"></div>
-  <div id="moveZone" class="zone"><div class="stick"><i></i></div></div>
-  <div id="aimZone" class="zone"><div class="stick"><i></i></div></div>
-  <button id="dash">Dash</button>
+<canvas id="c"></canvas>
+
+<div id="lobby">
+  <h1>BATTLE ISLAND <b>3D</b></h1>
+  <button id="solo">Solo match</button>
+  <button id="host">Host room</button>
+  <div class="row"><input id="code" placeholder="Room code" maxlength="4" inputmode="numeric"><button id="join">Join</button></div>
+  <p id="lmsg">Best played in landscape.</p>
+  <button id="go" hidden>Start match</button>
 </div>
-<div id="lobby" class="screen">
-  <h1>Cyber Arena 3D</h1>
-  <p>First to 10 kills wins. Left thumb moves, right thumb aims and fires.</p>
-  <button id="create">Create Room</button>
-  <div id="room" class="hidden"><b id="code"></b><button id="copy">Copy Code</button></div>
-  <div class="row"><input id="joinCode" maxlength="5" placeholder="Room ID" autocomplete="off" autocapitalize="characters"><button id="join">Join Room</button></div>
-  <button id="practice">Practice vs AI Bot</button>
-  <p id="status"></p>
+
+<div id="hud" hidden>
+  <div id="look"></div>
+  <canvas id="map" width="120" height="120"></canvas>
+  <div id="info"><span id="alive"></span> <span id="kills"></span><div id="zt"></div></div>
+  <div id="cross"></div><div id="hm">✕</div><div id="msg"></div><div id="dm"></div>
+  <div id="wp"></div>
+  <div id="bars"><div class="bar"><i id="hp"></i></div><div class="bar"><i id="ar"></i></div></div>
+  <div id="stick"><div id="knob"></div></div>
+  <button id="fire" class="b">FIRE</button>
+  <button id="ads" class="b">ADS</button>
+  <button id="jump" class="b">JUMP</button>
+  <button id="crch" class="b">CROUCH</button>
+  <button id="rld" class="b">RELOAD</button>
+  <button id="med" class="b">MEDKIT</button>
+  <button id="loot" class="b">LOOT</button>
 </div>
-<div id="over" class="screen hidden">
-  <h1 id="result"></h1>
-  <button id="again">Play Again</button>
-  <button id="menu">Main Menu</button>
-</div>
+
+<div id="end" hidden><h2 id="et"></h2><p id="ek"></p><button onclick="location.reload()">Play again</button></div>
+<div id="rot">Rotate your phone to landscape</div>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.2/dist/peerjs.min.js"></script>
 <script src="game.js"></script>
 </body>
 </html>
