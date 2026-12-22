@@ -563,7 +563,10 @@ function finish(won) {
 }
 function hurt(s, amount, by) {
   if (!s.alive || state !== 'play') return;
-  if (by === me && s !== me) popDamage(s, amount, headHit);
+  if (by === me && s !== me) {
+    popDamage(s, amount, headHit);
+    hitmark(headHit);
+  }
   if (s.remote) return send({ t: 'h', d: amount });
   if (s === me && by) amount *= 1 - me.vest * 0.1 - me.helm * 0.07;
   burst(new THREE.Vector3(s.x, s.y + 1.3, s.z), s.shield > 0 ? 0x55ccff : 0xc4161c, 8);
@@ -815,7 +818,18 @@ for (const type of ['pointerup', 'pointercancel']) $('fire').addEventListener(ty
 press('jump', () => { if (me.down) return; if (me.prone) me.prone = false; else if (vy === 0) vy = 7; });
 press('eject', () => { if (state === 'plane') jumpOut(); });
 press('scope', () => { if (slots[slot]) scoped = !scoped; });
-press('crouch', () => { if (me.down) return; crouch = !crouch; me.prone = false; });
+press('crouch', () => {
+  if (me.down) return;
+  const running = Math.hypot(keys.x, keys.y) > 0.6 || sprint;
+  if (running && vy === 0 && !me.prone && !crouch && slide.t <= 0 && state === 'play' && !car) {
+    const f = sprint && !keys.y ? 1 : -keys.y, dx = Math.sin(yaw) * f - Math.cos(yaw) * keys.x, dz = Math.cos(yaw) * f + Math.sin(yaw) * keys.x, d = Math.hypot(dx, dz) || 1;
+    Object.assign(slide, { t: 0.7, dx: dx / d, dz: dz / d });
+    beep(250, 80, 0.3, 'sawtooth', 0.08);
+    return;
+  }
+  crouch = !crouch;
+  me.prone = false;
+});
 press('sprint', () => { sprint = !sprint; $('sprint').classList.toggle('on', sprint); });
 press('reload', reload);
 press('gloo', gloo);
@@ -908,9 +922,11 @@ function movePlayer(dt) {
   const fx = Math.sin(yaw), fz = Math.cos(yaw), f = sprint && !keys.y ? 1 : -keys.y, r = keys.x;
   const speed = state === 'drop' ? 14 : (me.prone ? 1.6 : crouch || scoped ? 3.5 : 7.5) * (Math.abs(me.z - 75) < 7 && Math.abs(me.x) > 4.5 && Math.abs(me.x + 80) > 4.5 && me.x < 250 ? 0.55 : 1);
   const boost = speed * (me.skill > 0 ? 1.2 : 1);
+  const sliding = slide.t > 0, glide = sliding ? 4 + 14 * (slide.t -= dt) / 0.7 : 0;
+  if (sliding) burst(me.g.position, 0xbca27a, 1, 0.22, 2, 1.5);
   if (f || r) me.emote = 0;
-  me.x += (fx * f - fz * r) * boost * dt;
-  me.z += (fz * f + fx * r) * boost * dt;
+  me.x += (fx * f - fz * r) * boost * dt * (sliding ? 0 : 1) + slide.dx * glide * dt;
+  me.z += (fz * f + fx * r) * boost * dt * (sliding ? 0 : 1) + slide.dz * glide * dt;
   me.yaw = yaw;
   if (state === 'drop') {
     const g = groundAt(me);
@@ -930,7 +946,7 @@ function movePlayer(dt) {
     if (me.y <= g || (vy < 0 && vy > -1.5 && me.y - g < 0.45)) me.y = g, vy = 0;
     collide(me);
   }
-  animate(me, sprint || Math.hypot(keys.x, keys.y) > 0.1, dt, crouch);
+  animate(me, sprint || Math.hypot(keys.x, keys.y) > 0.1, dt, crouch || slide.t > 0);
 }
 function updateBot(b, dt) {
   if (b.remote) return animate(b, Math.hypot(b.x - b.g.position.x, b.z - b.g.position.z) > 0.02, dt, b.crouch);
@@ -1060,6 +1076,9 @@ function hud() {
   $('gas').hidden = $('brake').hidden = !car;
   $('scope').title = ['Iron', 'Red dot', '4x', '8x'][me.zoom];
   $('gear2').textContent = `Helmet Lv.${me.helm}  Vest Lv.${me.vest}  Scope ${$('scope').title}`;
+  $('uav').hidden = !uavReady && uavT <= 0;
+  $('strike').hidden = !strikeReady;
+  $('uavn').textContent = uavT > 0 ? Math.ceil(uavT) : '';
   $('epf').style.width = me.ep + '%';
   $('hpf').style.width = Math.max(0, me.hp) + '%';
   $('skill').textContent = me.skill > 0 ? 'ON' : me.cd > 0 ? Math.ceil(me.cd) : 'Skill';
@@ -1089,6 +1108,7 @@ function hud() {
   map.arc(55, 55, zone * 0.29, 0, 7);
   map.stroke();
   for (const l of loot) if (l.air) dot(l.g.position.x, l.g.position.z, 4, '#ff3d00');
+  if (uavT > 0) for (const b of bots) if (b.alive && b.landed) dot(b.x, b.z, 2 + Math.abs(Math.sin(elapsed * 6)) * 2, '#ff2e2e');
   const p = state === 'plane' ? plane.position : me;
   if (state !== 'wait') dot(p.x, p.z, 3, '#ffeb3b');
 }
@@ -1154,7 +1174,7 @@ function frame() {
     camera.position.copy(p).addScaledVector(dir, -dist);
     camera.position.x -= Math.cos(yaw) * side;
     camera.position.z += Math.sin(yaw) * side;
-    camera.position.y += flying ? 0 : me.prone ? 0.8 : crouch ? 1.6 : 2.1;
+    camera.position.y += flying ? 0 : me.prone ? 0.8 : slide.t > 0 ? 1.1 : crouch ? 1.6 : 2.1;
     camera.position.y = Math.max(0.4, camera.position.y);
     if (!flying) {
       const head = _head.set(p.x, p.y + (me.prone ? 0.8 : 1.7), p.z), to = _to.copy(camera.position).sub(head), len = to.length();
@@ -1450,6 +1470,73 @@ function throwables(dt) {
   }
 }
 
+/* ---------- CODM extras: slide, hitmarker, scorestreaks ---------- */
+const slide = { t: 0, dx: 0, dz: 0 };
+let streak = 0, uavReady = false, strikeReady = false, uavT = 0;
+const strikes = [], rings = [], rockets = [], blast = new THREE.Vector3();
+for (let i = 0; i < 3; i++) {
+  const ring = mesh(new THREE.RingGeometry(3, 4, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff2e2e, transparent: true, opacity: 0.7, side: THREE.DoubleSide }), 0, 0.1, 0, scene, false);
+  const rocket = box(0.3, 0.3, 2.2, glows.awm, 0, 0, 0, scene, false);
+  rocket.rotation.x = Math.PI / 2;
+  ring.visible = rocket.visible = false;
+  ring.raycast = rocket.raycast = () => {};
+  rings.push(ring);
+  rockets.push(rocket);
+}
+function grantStreak(n) {
+  if (n === 3) uavReady = true, feed('3 kills: UAV ready');
+  if (n === 5) strikeReady = true, feed('5 kills: Predator Airstrike ready');
+}
+function hitmark(head) {
+  const el = $('hit');
+  el.className = '';
+  void el.offsetWidth;
+  el.className = head ? 'on head' : 'on';
+  beep(head ? 2600 : 2000, head ? 2600 : 2000, 0.04, 'square', 0.07);
+}
+function strikeUpdate(dt) {
+  for (let i = strikes.length - 1; i >= 0; i--) {
+    const k = strikes[i];
+    rings[k.i].visible = rockets[k.i].visible = true;
+    rings[k.i].position.set(k.x, 0.1, k.z);
+    rings[k.i].scale.setScalar(1 + Math.sin(elapsed * 12) * 0.1);
+    rockets[k.i].position.set(k.x, Math.max(0, k.t) * 45 + 1, k.z);
+    if ((k.t -= dt) > 0) continue;
+    rings[k.i].visible = rockets[k.i].visible = false;
+    strikes.splice(i, 1);
+    blast.set(k.x, 0.5, k.z);
+    burst(blast, 0xff8a00, 30, 0.45, 4, 10);
+    burst(blast, 0x555555, 6, 1.2, -0.3, 3);
+    flash.position.set(k.x, 3, k.z);
+    flash.intensity = 80;
+    beep(100, 25, 0.8, 'sawtooth', 0.4);
+    for (const b of bots) {
+      const d = Math.hypot(b.x - k.x, b.z - k.z);
+      if (b.alive && b.landed && b.team !== me.team && d < 12) hurt(b, 40 + 130 * (1 - d / 12), me);
+    }
+  }
+}
+press('uav', () => {
+  if (!uavReady || state !== 'play') return;
+  uavReady = false;
+  uavT = 15;
+  feed('UAV online: enemies marked on the minimap');
+  beep(600, 1400, 0.5, 'triangle', 0.15);
+});
+press('strike', () => {
+  if (!strikeReady || state !== 'play') return;
+  strikeReady = false;
+  let target = null, best = 130;
+  for (const b of bots) {
+    const d = Math.hypot(b.x - me.x, b.z - me.z);
+    if (b.alive && b.landed && b.team !== me.team && d < best) best = d, target = b;
+  }
+  const x = target ? target.x : me.x + Math.sin(yaw) * 30, z = target ? target.z : me.z + Math.cos(yaw) * 30;
+  for (let i = 0; i < 3; i++) strikes.push({ i, t: 1.6 + i * 0.45, x: x + rand(-8, 8), z: z + rand(-8, 8) });
+  feed('Predator Airstrike inbound');
+  beep(200, 900, 0.6, 'sawtooth', 0.15);
+});
+
 /* ---------- Skill, aim assist, feedback and revive ---------- */
 Object.assign(me, { ep: 0, skill: 0, cd: 0, emote: 0, down: false });
 let headDrag = false, headHit = false, locked = null, debt = 0, touchAt = null, holding = false;
@@ -1473,6 +1560,7 @@ function popDamage(s, amount, head) {
 }
 function announce() {
   kills++;
+  if (mode === 'br') grantStreak(++streak);
   roundKills++;
   chain = performance.now() - lastKill < 10000 ? chain + 1 : 1;
   lastKill = performance.now();
@@ -1534,6 +1622,8 @@ function assist(dt) {
   pitch += (-Math.asin(aimPoint.y) - pitch) * pull;
 }
 function tick(dt) {
+  uavT -= dt;
+  strikeUpdate(dt);
   me.cd -= dt;
   if (me.skill > 0) {
     me.skill -= dt;
