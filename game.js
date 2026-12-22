@@ -759,47 +759,69 @@ function gloo() {
   if (!gloos || state !== 'play' || !me.alive || me.down) return;
   gloos--;
   wall(me.x, me.z, yaw);
+  if (!me.prone) crouch = true;
   send({ t: 'w', x: me.x, z: me.z, a: yaw });
 }
 
 /* ---------- Controls ---------- */
 const pointers = new Map(), keys = { x: 0, y: 0 };
-$('touch').addEventListener('pointerdown', e => {
-  const stick = (state === 'wait' || state === 'play' || state === 'drop') && e.clientX < innerWidth * 0.4;
-  pointers.set(e.pointerId, { stick, x: e.clientX, y: e.clientY });
-  $('touch').setPointerCapture(e.pointerId);
-  if (stick) Object.assign($('joy').style, { display: 'block', left: e.clientX + 'px', top: e.clientY + 'px' });
-});
-$('touch').addEventListener('pointermove', e => {
-  const p = pointers.get(e.pointerId);
+let lastLook = 0;
+// Applies a finger movement to the camera on the same frame, with no smoothing
+function swipe(dx, dy) {
+  const sniper = me.zoom > 2 || slots[slot]?.type === 'awm';
+  const k = scoped ? (sniper ? 0.002 * cfg.sniper : 0.0035 * cfg.scope) : 0.0105 * cfg.sens;
+  yaw -= dx * k;
+  pitch = clamp(pitch + dy * k * 0.75, state === 'plane' ? -0.2 : -0.9, 1.45);
+  lastLook = performance.now();
+}
+function touchDown(id, x, y) {
+  const stick = (state === 'wait' || state === 'play' || state === 'drop') && x < innerWidth * 0.4;
+  pointers.set(id, { stick, x, y });
+  if (stick) Object.assign($('joy').style, { display: 'block', left: x + 'px', top: y + 'px' });
+}
+function touchMove(id, x, y) {
+  const p = pointers.get(id);
   if (!p) return;
-  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  const dx = x - p.x, dy = y - p.y;
   if (p.stick) {
-    const k = Math.max(1, Math.hypot(dx, dy) / 45);
-    keys.x = dx / k / 45;
-    keys.y = dy / k / 45;
+    const k = Math.max(1, Math.hypot(dx, dy) / 38);
+    keys.x = dx / k / 38;
+    keys.y = dy / k / 38;
     $('joy').firstElementChild.style.transform = `translate(${dx / k}px,${dy / k}px)`;
     return;
   }
-  p.x = e.clientX;
-  p.y = e.clientY;
+  p.x = x;
+  p.y = y;
   if (state === 'lobby') lobbySpin += dx * 0.012;
-  else {
-    const sniper = me.zoom > 2 || slots[slot]?.type === 'awm';
-    const sens = scoped ? 0.002 * (sniper ? cfg.sniper : cfg.scope) : 0.006 * cfg.sens;
-    yaw -= dx * sens;
-    pitch = clamp(pitch + dy * sens, state === 'plane' ? -0.2 : -0.9, 1.45);
-  }
-});
-for (const type of ['pointerup', 'pointercancel']) $('touch').addEventListener(type, e => {
-  const p = pointers.get(e.pointerId);
+  else swipe(dx, dy);
+}
+function touchUp(id) {
+  const p = pointers.get(id);
   if (p && p.stick) {
     keys.x = keys.y = 0;
     $('joy').style.display = 'none';
     $('joy').firstElementChild.style.transform = '';
   }
-  pointers.delete(e.pointerId);
+  pointers.delete(id);
+}
+// Each finger is tracked on its own through Touch.identifier
+for (const [type, fn] of [['touchstart', touchDown], ['touchmove', touchMove], ['touchend', touchUp], ['touchcancel', touchUp]]) {
+  $('touch').addEventListener(type, e => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (type === 'touchend' || type === 'touchcancel') touchUp(t.identifier);
+      else fn(t.identifier, t.clientX, t.clientY);
+    }
+  }, { passive: false });
+}
+// Mouse fallback for desktop testing
+$('touch').addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'mouse') return;
+  $('touch').setPointerCapture(e.pointerId);
+  touchDown(-1, e.clientX, e.clientY);
 });
+$('touch').addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && e.buttons) touchMove(-1, e.clientX, e.clientY); });
+for (const type of ['pointerup', 'pointercancel']) $('touch').addEventListener(type, e => { if (e.pointerType === 'mouse') touchUp(-1); });
 const press = (id, fn) => $(id).addEventListener('pointerdown', fn);
 press('fire', e => {
   $('fire').setPointerCapture(e.pointerId);
@@ -808,8 +830,7 @@ press('fire', e => {
 });
 $('fire').addEventListener('pointermove', e => {
   if (!firing || !touchAt) return;
-  yaw -= (e.clientX - touchAt.x) * 0.004 * cfg.sens;
-  pitch = clamp(pitch + (e.clientY - touchAt.y) * 0.003 * cfg.sens, -0.9, 1.45);
+  swipe(e.clientX - touchAt.x, e.clientY - touchAt.y);
   headDrag = touchAt.startY - e.clientY > 25;
   touchAt.x = e.clientX;
   touchAt.y = e.clientY;
@@ -920,7 +941,7 @@ function botJump(b) {
 /* ---------- Updates ---------- */
 function movePlayer(dt) {
   const fx = Math.sin(yaw), fz = Math.cos(yaw), f = sprint && !keys.y ? 1 : -keys.y, r = keys.x;
-  const speed = state === 'drop' ? 14 : (me.prone ? 1.6 : crouch || scoped ? 3.5 : 7.5) * (Math.abs(me.z - 75) < 7 && Math.abs(me.x) > 4.5 && Math.abs(me.x + 80) > 4.5 && me.x < 250 ? 0.55 : 1);
+  const speed = state === 'drop' ? 14 : (me.prone ? 1.6 : crouch || scoped ? 3.5 : 10.1 * (slots[slot] ? 1 : 1.15)) * (Math.abs(me.z - 75) < 7 && Math.abs(me.x) > 4.5 && Math.abs(me.x + 80) > 4.5 && me.x < 250 ? 0.55 : 1);
   const boost = speed * (me.skill > 0 ? 1.2 : 1);
   const sliding = slide.t > 0, glide = sliding ? 4 + 14 * (slide.t -= dt) / 0.7 : 0;
   if (sliding) burst(me.g.position, 0xbca27a, 1, 0.22, 2, 1.5);
@@ -1012,8 +1033,8 @@ function updateBot(b, dt) {
   const moving = !(target && b.weapon && best < 16);
   b.yaw = Math.atan2(to.x - b.x, to.z - b.z);
   if (moving) {
-    b.x += Math.sin(b.yaw) * 4.5 * dt;
-    b.z += Math.cos(b.yaw) * 4.5 * dt;
+    b.x += Math.sin(b.yaw) * 5.5 * dt;
+    b.z += Math.cos(b.yaw) * 5.5 * dt;
     collide(b);
   }
   if (target && b.cool <= 0) {
@@ -1126,7 +1147,7 @@ const time = new THREE.Clock(), look = new THREE.Vector3();
 function frame() {
   requestAnimationFrame(frame);
   const now = performance.now();
-  if (now < due - 2) return;
+  if (now < due - 6) return;
   due = Math.max(due + 1000 / cfg.fps, now);
   frames++;
   if (now - since > 500) {
@@ -1597,6 +1618,7 @@ function crawl(b, dt) {
 function assist(dt) {
   locked = null;
   if (!slots[slot] || !(firing || scoped) || state !== 'play' || !me.alive || me.down || car) return;
+  if (!headDrag && performance.now() - lastLook < 120) return;
   camera.getWorldDirection(dir);
   let best = headDrag ? 0.975 : 0.99;
   const height = b => b.prone ? 0.35 : headDrag ? 1.93 : 1.3;

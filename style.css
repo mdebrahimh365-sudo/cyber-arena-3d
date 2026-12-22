@@ -89,3 +89,4 @@ input{user-select:text;-webkit-user-select:text;width:120px}
 #hit.head{--c:#ff2e2e}
 #hit.on{animation:tick .2s}
 @keyframes tick{from{opacity:1;transform:scale(1.4)}to{opacity:0;transform:scale(1)}}
+#touch{touch-action:none;user-select:none;-webkit-user-select:none}
