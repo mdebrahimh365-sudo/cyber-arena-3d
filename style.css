@@ -71,3 +71,15 @@ input{user-select:text;-webkit-user-select:text;width:120px}
 #settings label{display:flex;justify-content:space-between;align-items:center;margin:14px 0;font-size:13px}
 #settings input[type=range]{width:170px;touch-action:pan-x}
 #settings select{font-size:13px;padding:6px}
+#skill{right:232px;bottom:136px;border:3px solid #ffc400;box-shadow:0 0 14px #ffc400}
+#emote{right:232px;bottom:198px}
+#revive{left:50%;bottom:130px;transform:translateX(-50%);padding:14px 22px;background:#2e7d32dd;z-index:3!important}
+#bars{left:50%;bottom:108px;width:200px;transform:translateX(-50%);pointer-events:none}
+#bars div{height:7px;background:#0009;margin-top:2px}
+#bars i{display:block;height:100%;width:0}
+#epf{background:#ffd600}
+#hpf{background:#fff}
+#banner{left:50%;top:26%;transform:translateX(-50%);white-space:nowrap;font-size:34px;font-weight:900;font-style:italic;color:#ffc400;pointer-events:none}
+.pop{position:fixed;z-index:3;pointer-events:none;font-weight:800;font-size:18px;color:#ffe85c;animation:rise .8s forwards}
+.pop.head{color:#ff2e2e;font-size:28px}
+@keyframes rise{from{transform:translate(-50%,0)}to{transform:translate(-50%,-46px);opacity:0}}
