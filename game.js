@@ -225,8 +225,8 @@ function frame(t){
   if(me){
     if(!over)update(dt);camera();
     if((hudT+=dt)>.1){hudT=0;minimap();$('#stats').innerHTML=`❤️ ${Math.max(0,me.hp|0)} &nbsp;⚡ ${me.ep|0} &nbsp;JET ${me.fuel|0}<br>জীবিত ${bots.filter(b=>b.hp>0).length+1} &nbsp;কিল ${kills}`}
-  }else{cam.position.set(Math.sin(t/9000)*60,35,Math.cos(t/9000)*60);cam.lookAt(0,0,0)}
-  renderer.render(scene,cam);requestAnimationFrame(frame);
+  }
+  renderer.render(me?scene:lobbyFrame(t),cam);requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
@@ -241,3 +241,172 @@ document.querySelectorAll('.play').forEach(b=>b.onclick=()=>{
   else for(let i=-2;i<=2;i++)spawnBot(i*5,40);
   banner(mode==='br'?'নামো মামা, খেলা শুরু!':'প্র্যাকটিস করো মামা!');
 });
+
+// ================= LOBBY STAGE =================
+const lob=new THREE.Scene();lob.background=new THREE.Color(0x0b1026);
+lob.add(new THREE.HemisphereLight(0x9fbfff,0x201008,.6));
+for(const [c,x,z,i] of [[0xffb347,-5,-2,1],[0x22e0ff,5,-2,1],[0xffffff,0,6,.45]]){const l=new THREE.DirectionalLight(c,i);l.position.set(x,4,z);lob.add(l)}
+cyl(0,-.25,0,4.4,.5,0x172040,lob,48);
+function torus(r,tube,color){const m=new THREE.Mesh(new THREE.TorusGeometry(r,tube,8,64),new THREE.MeshBasicMaterial({color}));m.rotation.x=Math.PI/2;return m}
+for(const [r,c] of [[4.4,0x22e0ff],[3.2,0xffb347],[.9,0x22e0ff]]){const m=torus(r,.04,c);m.position.y=.02;lob.add(m)}
+const dust=new THREE.Points(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(Array.from({length:750},(_,i)=>i%3===1?R(0,7):R(-8,8)),3)),new THREE.PointsMaterial({color:0xffd98a,size:.05}));
+lob.add(dust);
+
+// ================= PROFILE & FRIENDS =================
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const uid=String(load('dcUid',0)||Math.floor(R(1e7,1e8)));save('dcUid',uid);
+let myName=load('dcName','Player'+uid.slice(4)),friends=load('dcFriends',{}),requests=load('dcReq',{}),host=null,tab=0;
+const sent=new Set(load('dcSent',[])),online=new Set(),conns={},squad=new Map();
+const persist=()=>{save('dcFriends',friends);save('dcReq',requests);save('dcSent',[...sent])};
+const isUid=id=>/^\d{8}$/.test(id);
+const clean=p=>({name:String(p?.name||'Player').slice(0,16),lv:Math.min(999,p?.lv|0||1),c:[0x006a4e,0x151515,0xd99a00].includes(p?.c)?p.c:0x006a4e});
+const profile=()=>({name:myName,lv:1+(load('dcGold',0)/1000|0),c:skin});
+
+// ================= NETWORK =================
+const peer=window.Peer?new Peer('dclash-'+uid):null;
+function link(id,msg){
+  if(!isUid(id))return;
+  if(!peer||peer.disconnected||peer.destroyed)return banner('সার্ভারে কানেক্ট নাই, রিলোড দাও');
+  const c=conns[id]||wire(peer.connect('dclash-'+id,{reliable:true}));
+  if(!msg)return;c.want=true;
+  const send=()=>c.send({...msg,p:profile()});
+  c.open?send():c.once('open',send);
+}
+function wire(c){
+  const id=c.peer.slice(7);conns[id]=c;
+  c.on('open',()=>c.send({t:'hello',p:profile()}));
+  c.on('data',m=>receive(id,m));
+  c.on('close',()=>{if(conns[id]===c)drop(id)});
+  return c;
+}
+function receive(id,m){
+  if(!m||!isUid(id))return;
+  const p=clean(m.p);
+  if(m.t==='hello'){online.add(id);if(friends[id])friends[id]=p;if(squad.has(id)){squad.set(id,p);stage()}}
+  else if(m.t==='req'&&!friends[id]){requests[id]=p;banner(p.name+' ফ্রেন্ড রিকোয়েস্ট পাঠাইছে!');beep(880,.2,'sine')}
+  else if(m.t==='ok'&&sent.has(id)){friends[id]=p;sent.delete(id);banner(p.name+' এখন তোমার বন্ধু!')}
+  else if(m.t==='invite'&&friends[id]&&!me){
+    $('#invite p').textContent=p.name+' তোমাকে লবিতে ডাকছে!';$('#invite').hidden=false;
+    $('#yes').onclick=()=>{$('#invite').hidden=true;join(id)};
+  }
+  else if(m.t==='join'){
+    if(me||host||(squad.size>=3&&!squad.has(id)))return link(id,{t:'bye'});
+    squad.set(id,p);roster();
+  }
+  else if(m.t==='roster'&&id===host&&Array.isArray(m.list)){
+    squad.clear();for(const [u,q] of m.list.slice(0,4))if(u!==uid&&isUid(u))squad.set(u,clean(q));sync();
+  }
+  else if(m.t==='bye')return drop(id);
+  persist();draw();
+}
+function drop(id){
+  delete conns[id];online.delete(id);
+  if(id===host){host=null;squad.clear();sync()}else if(!host&&squad.delete(id))roster();
+  draw();
+}
+function roster(){const list=[[uid,profile()],...squad];for(const id of squad.keys())link(id,{t:'roster',list});sync()}
+function leave(){for(const id of host?[host]:squad.keys())link(id,{t:'bye'});host=null;squad.clear();sync();draw()}
+function join(id){if(!isUid(id)||id===uid)return banner('৮ ডিজিটের কোড দাও');leave();host=id;link(id,{t:'join'})}
+function invite(id){
+  if(host)return banner('আগে squad ছাড়ো');
+  if(id==='demo'){squad.set(id,clean({name:'রাকিব (ডেমো)',lv:7,c:0x151515}));roster();return draw()}
+  link(id,{t:'invite'});banner('ইনভাইট পাঠানো হলো');
+}
+if(peer){
+  peer.on('connection',wire);
+  peer.on('open',()=>Object.keys(friends).forEach(id=>link(id)));
+  peer.on('error',e=>{
+    if(e.type!=='peer-unavailable')return banner('কানেকশন সমস্যা: '+e.type);
+    const id=e.message.split('dclash-')[1];if(conns[id]?.want)banner('বন্ধু অফলাইন');
+    if(id===host)host=null;delete conns[id];
+  });
+  peer.on('call',call=>{
+    const id=call.peer.slice(7);if(!isUid(id))return;
+    call.answer();
+    call.on('stream',s=>{const a=ears[id]||(ears[id]=new Audio());a.muted=!spk||!squad.has(id);a.srcObject=s;a.play().catch(()=>{});meter(id,s)});
+  });
+}
+
+// ================= VOICE =================
+let mic=null,spk=true,actx;
+const calls={},ears={},meters={},buf=new Uint8Array(256);
+function meter(id,stream){actx=actx||new AudioContext();actx.resume();const a=actx.createAnalyser();a.fftSize=256;actx.createMediaStreamSource(stream).connect(a);meters[id]=a}
+function talking(id){const a=meters[id];if(!a)return false;a.getByteTimeDomainData(buf);return buf.some(v=>Math.abs(v-128)>8)}
+function sync(){
+  for(const id in calls)if(!squad.has(id)){calls[id].close();delete calls[id]}
+  if(mic&&peer)for(const id of squad.keys())if(isUid(id)&&!calls[id])calls[id]=peer.call('dclash-'+id,mic);
+  stage();
+}
+$('#mic').onclick=async()=>{
+  if(!mic){
+    try{mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});meter(uid,mic)}
+    catch(e){return banner('মাইক পাওয়া যায় নাই, শুধু শুনতে পারবে')}
+  }else{const t=mic.getAudioTracks()[0];t.enabled=!t.enabled}
+  $('#mic').classList.toggle('off',!mic.getAudioTracks()[0].enabled);sync();
+};
+$('#spk').onclick=()=>{spk=!spk;$('#spk').classList.toggle('off',!spk)};
+addEventListener('pointerdown',()=>{actx?.resume();Object.values(ears).forEach(a=>a.play().catch(()=>{}))});
+
+// ================= ACTORS =================
+let actors=[];
+function stage(){
+  actors.forEach(a=>lob.remove(a.g));
+  actors=[[uid,profile()],...squad].map(([id,p],i)=>{
+    const g=person(p.c);lob.add(g);g.position.x=[0,-1.8,1.8,-3.4][i];
+    const cv=document.createElement('canvas');cv.width=256;cv.height=96;
+    const x=cv.getContext('2d');x.textAlign='center';x.font='bold 28px sans-serif';
+    x.fillStyle='#fff';x.fillText(`${p.name} Lv.${p.lv}`,128,36);x.fillStyle='#4dff88';x.fillText('✔ READY',128,78);
+    const tag=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv)}));tag.scale.set(1.7,.64,1);tag.position.y=2.75;g.add(tag);
+    const halo=torus(.42,.05,0x4dff88);halo.position.y=2.28;halo.visible=false;g.add(halo);
+    return{id,p,g,halo};
+  });
+}
+function lobbyFrame(t){
+  actors.forEach((a,i)=>{a.g.scale.y=1+Math.sin(t/600+i)*.012;a.halo.scale.setScalar(1+Math.sin(t/90)*.15)});
+  dust.rotation.y=t/20000;
+  cam.position.set(Math.sin(t/4000)*.35,2.5+Math.sin(t/2500)*.08,5.6);cam.lookAt(0,.7,0);
+  return lob;
+}
+setInterval(()=>{
+  for(const id in ears)ears[id].muted=!spk||!squad.has(id);
+  const names=[];$('#mic').classList.toggle('talk',talking(uid));
+  actors.forEach(a=>{a.halo.visible=talking(a.id);if(a.halo.visible)names.push(a.p.name)});
+  $('#talk').textContent=names.length?'🎙 '+names.join(', '):'';
+},150);
+
+// ================= DRAWER =================
+const el=(tag,text,fn,cls)=>{const e=document.createElement(tag);e.textContent=text;if(fn)e.onclick=fn;if(cls)e.className=cls;return e};
+const row=(text,...buttons)=>{const d=el('div','',null,'row');d.append(el('span',text),...buttons);$('#list').append(d)};
+function draw(){
+  const f=Object.entries(friends),r=Object.entries(requests),on=id=>id==='demo'||online.has(id);
+  $('#fbtn').textContent=`👥 ${f.filter(([id])=>on(id)).length}/${f.length}`+(r.length?` 🔴${r.length}`:'');
+  document.querySelectorAll('#tabs button').forEach((b,i)=>b.classList.toggle('on',i===tab));
+  const L=$('#list');if(tab===1&&L.contains(document.activeElement)&&document.activeElement.tagName==='INPUT')return;
+  L.innerHTML='';
+  if(tab===0){
+    if(!f.length)L.append(el('p','এখনো কোনো বন্ধু নাই। Add Friend থেকে যোগ করো।'));
+    for(const [id,p] of f)row(`${p.name} · Lv.${p.lv}\nUID ${id} · ${squad.has(id)?'In lobby':on(id)?'🟢 Online':'⚪ Offline'}`,el('button','+ INVITE',()=>invite(id),'glow'));
+    if(squad.size)L.append(el('button','Squad ছাড়ো',leave));
+  }else if(tab===1){
+    row('তোমার UID / Lobby code: '+uid,el('button','Copy',()=>navigator.clipboard?.writeText(uid)));
+    const name=el('input',''),code=el('input','');
+    name.value=myName;name.maxLength=16;name.onchange=()=>{myName=name.value.trim()||myName;save('dcName',myName);roster()};
+    code.placeholder='বন্ধুর ৮ ডিজিট UID';code.inputMode='numeric';code.maxLength=8;
+    L.append(name,code,
+      el('button','রিকোয়েস্ট পাঠাও',()=>{const id=code.value.trim();if(!isUid(id)||id===uid)return banner('সঠিক UID দাও');sent.add(id);persist();link(id,{t:'req'})}),
+      el('button','এই কোডের লবিতে ঢোকো',()=>join(code.value.trim())),
+      el('button','ডেমো বন্ধু যোগ করো',()=>{friends.demo=clean({name:'রাকিব (ডেমো)',lv:7,c:0x151515});persist();tab=0;draw()}));
+  }else{
+    if(!r.length)L.append(el('p','কোনো রিকোয়েস্ট নাই।'));
+    for(const [id,p] of r)row(`${p.name} · Lv.${p.lv}\nUID ${id}`,
+      el('button','Accept',()=>{friends[id]=p;delete requests[id];persist();link(id,{t:'ok'});draw()},'glow'),
+      el('button','Decline',()=>{delete requests[id];persist();draw()}));
+  }
+}
+document.querySelectorAll('#tabs button').forEach((b,i)=>b.onclick=()=>{if(i>2){$('#drawer').hidden=true;return}tab=i;document.activeElement?.blur();draw()});
+$('#fbtn').onclick=()=>{$('#drawer').hidden=false;Object.keys(friends).forEach(id=>link(id));draw()};
+$('#no').onclick=()=>$('#invite').hidden=true;
+document.querySelectorAll('#skins button').forEach(b=>b.addEventListener('click',()=>host?(stage(),link(host,{t:'join'})):roster()));
+document.querySelectorAll('.play').forEach(b=>b.addEventListener('click',()=>{document.body.classList.remove('lobby');$('#drawer').hidden=$('#invite').hidden=true}));
+stage();draw();

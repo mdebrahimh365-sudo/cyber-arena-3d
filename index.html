@@ -6,11 +6,11 @@
 <title>Dhaka Clash 3D</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="lobby">
 <canvas id="game"></canvas>
 <div id="hud">
   <div id="stats"></div><canvas id="map" width="150" height="150"></canvas>
-  <div id="cross">+</div><div id="banner"></div><div id="hurt"></div>
+  <div id="cross">+</div><div id="hurt"></div>
   <div id="radio"><button>🔥 রাশ কর মামা!</button><button>⚠️ এনিমি সামনে!</button><button>❤️ ভাই রিভাইভ দে!</button><button>💣 বোম মারলাম!</button><button>☕ আগে চা খাই!</button></div>
   <div id="stick"><i></i></div>
   <div id="pad">
@@ -27,7 +27,13 @@
   <small id="wallet"></small>
 </div>
 <div id="end" class="screen" hidden><canvas id="fx"></canvas><h1 id="endTitle"></h1><p id="endText"></p><button onclick="location.reload()">লবিতে ফেরো</button></div>
+<div id="banner"></div><div id="talk"></div>
+<div id="voice"><button id="mic" class="off">🎤</button><button id="spk">🔊</button></div>
+<button id="fbtn">👥</button>
+<div id="drawer" class="glass" hidden><div id="tabs"><button>My Friends</button><button>Add Friend</button><button>Requests</button><button id="close">✕</button></div><div id="list"></div></div>
+<div id="invite" class="glass" hidden><p></p><button id="yes">Accept</button> <button id="no">Decline</button></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="game.js"></script>
 </body>
 </html>
