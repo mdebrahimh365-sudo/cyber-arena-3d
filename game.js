@@ -267,6 +267,7 @@ for (const k of [-1, 1]) {
   block(8, 2, 0.5, 0xc9d6df, 85, 6, -70 + k * 11);
 }
 block(31, 0.4, 23, 0x3f5f8a, 85, 7.2, -70);
+floors.push([69.5, 100.5, -81.5, -58.5, 7.4]);
 [[60, -55], [60, -80], [108, -60], [108, -85], [75, -95], [98, -45]]
   .forEach(([x, z], i) => solid(10, 3, 3.4, [0x9c3030, 0x2f5f9e, 0x4d6b3c][i % 3], x, 1.5, z));
 // River and bridges
@@ -504,7 +505,7 @@ const me = soldier(skins[0], 'You');
 me.x = -300;
 let state = 'lobby', timer = 0, bots = [], loot = [], shields = [], clock = 0;
 let yaw = 0, pitch = 0.25, lobbySpin = 0.4, firing = false, scoped = false, crouch = false, vy = 0;
-let meds = 0, gloos = 0, kills = 0, reloading = 0, zone = 175, dropAt = 25, sprint = false, slot = 2;
+let meds = 0, gloos = 0, kills = 0, reloading = 0, zone = 175, dropAt = 20, sprint = false, slot = 2;
 // name, damage, delay, magazine, spread, pellets, length
 const guns = { mp40: ['MP40', 17, 0.065, 32, 0.026, 1, 0.65], m4: ['M416', 21, 0.09, 30, 0.013, 1, 1.05], ak: ['AKM', 24, 0.12, 30, 0.018, 1, 1], sg: ['M1887', 15, 0.8, 2, 0.06, 7, 0.75], awm: ['AWM', 90, 1.4, 5, 0.002, 1, 1.35] };
 const slots = [null, null];
@@ -740,6 +741,7 @@ function shoot() {
   if (mode === 'train') w.mag = cap(w.type);
   me.recoil = 0.14;
   me.emote = 0;
+  if (me.cloak > 0) endCloak();
   const kick = { ak: 0.014, m4: 0.01, mp40: 0.007, sg: 0.05, awm: 0.08 }[w.type];
   pitch -= kick;
   debt += kick * 0.7;
@@ -929,7 +931,7 @@ function boardPlane() {
   me.g.visible = me.landed = false;
   bots.forEach(b => {
     b.g.visible = b.landed = b.jumped = false;
-    b.jumpAt = rand(1.5, 19);
+    b.jumpAt = rand(1, 13);
   });
   homes.forEach((h, i) => {
     addLoot(h.x - 2, h.z, ['ak', 'm4', 'sg', 'awm', 'mp40'][i % 5]);
@@ -937,6 +939,9 @@ function boardPlane() {
     addLoot(h.x - 1, h.z - 2, extra[i % 6]);
     addLoot(h.x + 2, h.z - 1, extra[(i + 3) % 6]);
     addLoot(h.x + 3, h.z - 2, i % 2 ? 'sil' : 'xmag');
+    addLoot(h.x - 3, h.z - 2, ['ak', 'm4', 'mp40'][i % 3]);
+    addLoot(h.x + 1, h.z - 3, i % 2 ? 'med' : 'ammo');
+    addLoot(h.x - 1, h.z + 3, 'ammo');
     if (h.p === 10) [3.5, 7].forEach((y, j) => { addLoot(h.x, h.z, j ? 'awm' : 'm4'); loot[loot.length - 1].g.position.y = y; addLoot(h.x + 2, h.z, 'scope'); loot[loot.length - 1].g.position.y = y; });
     addLoot(h.x + 1.5, h.z + 2, i % 2 ? 'ak' : 'sg');
     addLoot(h.x + 1, h.z + 1, 'ammo');
@@ -975,6 +980,7 @@ function botJump(b) {
 
 /* ---------- Updates ---------- */
 function movePlayer(dt) {
+  if (hook) return hookStep(dt);
   const fx = Math.sin(yaw), fz = Math.cos(yaw), f = sprint && !keys.y ? 1 : -keys.y, r = keys.x;
   const speed = state === 'drop' ? 14 : (me.prone ? 1.6 : crouch || scoped ? 3.5 : 10.1 * (slots[slot] ? 1 : 1.15)) * (Math.abs(me.z - 75) < 7 && Math.abs(me.x) > 4.5 && Math.abs(me.x + 80) > 4.5 && me.x < 250 ? 0.55 : 1);
   const boost = speed * (me.skill > 0 ? 1.2 : 1);
@@ -997,6 +1003,12 @@ function movePlayer(dt) {
     }
   } else {
     vy -= 20 * dt;
+    if (jetting && fuel > 0 && me.alive && !me.down && state === 'play') {
+      vy = Math.min(vy + 50 * dt, 8);
+      fuel -= 38 * dt;
+      me.prone = false;
+      burst(me.g.position, 0xff9100, 1, 0.2, 6, 1);
+    } else if (fuel < 100) fuel = Math.min(100, fuel + (me.y === 0 ? 30 : 8) * dt);
     const g = groundAt(me);
     me.y += vy * dt;
     if (me.y <= g || (vy < 0 && vy > -1.5 && me.y - g < 0.45)) me.y = g, vy = 0;
@@ -1052,7 +1064,7 @@ function updateBot(b, dt) {
   let target = null, best = b.weapon === 'sg' ? 16 : 32;
   if (state === 'play' && clock > 8) for (const o of bots.concat(me)) {
     const d = Math.hypot(o.x - b.x, o.z - b.z);
-    if (o !== b && o.team !== b.team && o.alive && !o.down && o.landed && !smoked(o) && !smoked(b) && d < best) best = d, target = o;
+    if (o !== b && o.team !== b.team && o.alive && !o.down && !(o === me && me.cloak > 0 && d > 6) && o.landed && !smoked(o) && !smoked(b) && d < best) best = d, target = o;
   }
   if (!b.path.length && !ground && !b.weapon) {
     const l = loot.find(l => guns[l.kind] && reach(l, b.home, 6));
@@ -1097,14 +1109,14 @@ function updateBot(b, dt) {
 }
 function updateMatch(dt) {
   clock += dt;
-  zone = Math.max(10, 175 - Math.max(0, clock - 30) * 0.8);
+  zone = Math.max(10, 175 - Math.max(0, clock - 20) * 1.1);
   zoneWall.scale.set(zone, 1, zone);
   for (const s of bots.concat(me)) if (s.alive && s.landed && Math.hypot(s.x, s.z) > zone) {
     s.zoneTick = (s.zoneTick || 0) + dt;
     if (s.zoneTick > 1) s.zoneTick = 0, hurt(s, 6);
   }
   if (clock > dropAt) {
-    dropAt += 45;
+    dropAt += 30;
     addLoot(rand(-zone, zone) * 0.5, rand(-zone, zone) * 0.5, 'air');
     feed('Supply airdrop incoming');
   }
@@ -1137,6 +1149,9 @@ function hud() {
   $('scope').title = ['Iron', 'Red dot', '4x', '8x'][me.zoom];
   $('gear2').textContent = `Helmet Lv.${me.helm}  Vest Lv.${me.vest}  Scope ${$('scope').title}`;
   $('lowhp').classList.toggle('on', me.alive && me.hp > 0 && me.hp < 30 && state === 'play');
+  $('hookn').textContent = hookCd > 0 ? Math.ceil(hookCd) : '';
+  $('jetn').textContent = Math.round(fuel);
+  $('cloakn').textContent = me.cloak > 0 ? Math.ceil(me.cloak) : cloakCd > 0 ? Math.ceil(cloakCd) : '';
   $('uav').hidden = !uavReady && uavT <= 0;
   $('strike').hidden = !strikeReady;
   $('uavn').textContent = uavT > 0 ? Math.ceil(uavT) : '';
@@ -1162,8 +1177,8 @@ function hud() {
   map.fillStyle = '#2a8fd0';
   map.fillRect(8, 75, 94, 4);
   map.fillStyle = '#fff';
-  map.font = '8px sans-serif';
-  [['Clock Town', 16, 34], ['Military', 68, 30], ['River', 66, 86]].forEach(t => map.fillText(...t));
+  map.font = '7px sans-serif';
+  [['Watchtower', 20, 34], ['Container Yard', 62, 30], ['Bazar Compound', 56, 62], ['Bridge Point', 33, 73], ['Safe Dock', 3, 52]].forEach(t => map.fillText(...t));
   map.strokeStyle = '#fff';
   map.beginPath();
   map.arc(55, 55, zone * 0.29, 0, 7);
@@ -1192,7 +1207,9 @@ function frame() {
   due = Math.max(due + 1000 / cfg.fps, now);
   frames++;
   if (now - since > 500) {
-    $('fps').textContent = `${Math.round(frames * 1000 / (now - since))} FPS, ${renderer.info.render.calls} draw calls`;
+    const rate = Math.round(frames * 1000 / (now - since));
+    $('fps').textContent = `${rate} FPS, ${renderer.info.render.calls} draw calls`;
+    if (state === 'lobby') $('badge').textContent = `⚡ ULTRA-LITE · ${rate} FPS`;
     frames = 0;
     since = now;
   }
@@ -1213,11 +1230,11 @@ function frame() {
     }
     if (mode === 'br' && state !== 'wait') {
       timer += dt;
-      plane.position.set(-170 + timer * 17, 70, 0);
+      plane.position.set(-170 + timer * 24, 70, 0);
       plane.rotation.y = Math.PI / 2;
-      plane.visible = timer < 21;
+      plane.visible = timer < 15;
       bots.forEach(b => { if (!b.jumped && timer >= b.jumpAt) botJump(b); });
-      if (state === 'plane' && timer > 20) jumpOut();
+      if (state === 'plane' && timer > 14) jumpOut();
     }
     if (state !== 'plane' && state !== 'buy' && me.alive) car ? drive(dt) : movePlayer(dt);
     throwables(dt);
@@ -1226,7 +1243,7 @@ function frame() {
     else if ((timer -= dt) <= 0) state === 'buy' ? fight() : startRound();
     if (conn && (sync -= dt) <= 0) {
       sync = 0.07;
-      send({ t: 's', x: me.x, z: me.z, y: me.y, a: me.yaw, c: crouch, pr: me.prone, g: slots[slot] && slots[slot].type });
+      send({ t: 's', x: me.x, z: me.z, y: me.y, a: me.yaw, c: crouch, pr: me.prone, k: me.cloak > 0, g: slots[slot] && slots[slot].type });
     }
     if (state === 'wait' && (timer -= dt) <= 0) boardPlane();
     if (state === 'play' && mode === 'br') updateMatch(dt);
@@ -1732,7 +1749,7 @@ for (const type of ['pointerup', 'pointercancel']) $('revive').addEventListener(
 
 /* ---------- Rank rewards, peek, red zone, attachments, backpack ---------- */
 Object.assign(me, { sil: false, xmag: false });
-let slow = 0, lean = 0, leanTarget = 0, red = null, redNext = 35, shake = 0, pickBlock = 0, heart = 0;
+let slow = 0, lean = 0, leanTarget = 0, red = null, redNext = 22, shake = 0, pickBlock = 0, heart = 0;
 const cap = type => Math.round(guns[type][3] * (me.xmag ? 1.5 : 1));
 function winSlow() {
   if (slow > 0 || state === 'end') return;
@@ -1768,6 +1785,7 @@ function bomb(x, z) {
   for (const s of bots.concat(me)) if (s.alive && s.landed && Math.hypot(s.x - x, s.z - z) < 6) hurt(s, 35, { name: 'Red Zone' });
 }
 function extras(dt) {
+  gadgets(dt);
   lean += (leanTarget - lean) * Math.min(1, dt * 14);
   if (me.alive && me.hp > 0 && me.hp < 30 && state === 'play' && (heart -= dt) <= 0) {
     heart = 0.8;
@@ -1797,7 +1815,7 @@ function extras(dt) {
       if (s) Object.assign(s, { x: red.x + rand(-22, 22), z: red.z + rand(-22, 22), t: 1 }), s.m.visible = true;
     } else if (red.t >= 16 && !shells.some(q => q.m.visible)) {
       red = null;
-      redNext = 50;
+      redNext = 32;
     }
   }
   for (const s of shells) if (s.m.visible) {
@@ -2040,7 +2058,7 @@ function startTrain() {
   $('buy').hidden = true;
 }
 
-const editable = ['fire', 'jump', 'crouch', 'prone', 'scope', 'gloo', 'skill', 'med', 'reload'];
+const editable = ['fire', 'jump', 'crouch', 'prone', 'scope', 'gloo', 'skill', 'med', 'reload', 'hook', 'jet', 'cloak'];
 let editing = false;
 let layout = Object.assign({ size: 1, op: 1, pos: {} }, JSON.parse(localStorage.getItem('bi-hud') || '{}'));
 function applyHud() {
@@ -2094,17 +2112,20 @@ $('hreset').onclick = () => {
 };
 applyHud();
 
-const sayings = ['Enemy Ahead!', 'Need Medkit!', 'Follow Me!', 'Nice Shot!'];
+const sayings = ['🔥 রাশ কর!', '⚠️ এনিমি সামনে!', '❤️ ভাই রিভাইভ দে!', '💣 বোম মারলাম!', '🏆 হেডশট মামা!'];
 let sayTimer, pingAt = new THREE.Vector3(), pingT = 0;
 function say(i, mine = true) {
   $('saybar').textContent = (mine ? 'You: ' : 'Friend: ') + sayings[i];
   $('saybar').hidden = false;
+  $('saybar').className = '';
+  void $('saybar').offsetWidth;
+  $('saybar').className = 'pop';
   clearTimeout(sayTimer);
   sayTimer = setTimeout(() => { $('saybar').hidden = true; }, 2500);
   beep(1300, 1300, 0.06, 'square', 0.08);
   setTimeout(() => beep(900, 900, 0.08, 'square', 0.08), 90);
   if (!mine) return;
-  if (i === 0) {
+  if (i === 1) {
     camera.getWorldDirection(dir);
     ray.set(camera.position, dir);
     ray.near = 0;
@@ -2117,6 +2138,86 @@ function say(i, mine = true) {
 }
 press('chat', () => { $('quick').hidden = !$('quick').hidden; });
 document.querySelectorAll('[data-say]').forEach(b => { b.onclick = () => { say(+b.dataset.say); $('quick').hidden = true; }; });
+
+/* ---------- Signature gadgets: hook, jetpack, cloak ---------- */
+Object.assign(me, { cloak: 0 });
+let hook = null, hookT = 0, hookCd = 0, fuel = 100, jetting = false, cloakCd = 0;
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const rope = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3)), new THREE.LineBasicMaterial({ color: 0x66ffcc }));
+rope.frustumCulled = rope.visible = false;
+rope.raycast = () => {};
+scene.add(rope);
+const cloakMat = new THREE.MeshStandardMaterial({ color: 0x66ffee, emissive: 0x22ccbb, emissiveIntensity: 0.8, transparent: true, opacity: 0.3, depthWrite: false });
+function endCloak() {
+  me.cloak = 0;
+  me.body.visible = true;
+  me.lod.visible = false;
+  me.lod.material = mat(me.skin || skins[0]);
+}
+function hookStep(dt) {
+  const dx = hook.x - me.x, dy = hook.y - me.y, dz = hook.z - me.z, d = Math.hypot(dx, dy, dz), step = Math.min(d, 42 * dt);
+  hookT += dt;
+  if (d > 0.01) {
+    me.x += dx / d * step;
+    me.y += dy / d * step;
+    me.z += dz / d * step;
+  }
+  collide(me);
+  me.yaw = yaw;
+  vy = 0;
+  const p = rope.geometry.attributes.position;
+  p.setXYZ(0, me.x, me.y + 1.4, me.z);
+  p.setXYZ(1, hook.x, hook.y, hook.z);
+  p.needsUpdate = true;
+  rope.visible = true;
+  animate(me, true, dt, false);
+  if (d < 1.2 || hookT > 2) {
+    hook = null;
+    hookT = 0;
+    rope.visible = false;
+  }
+}
+function gadgets(dt) {
+  hookCd -= dt;
+  cloakCd -= dt;
+  if (me.cloak > 0) {
+    cloakMat.opacity = 0.22 + Math.sin(elapsed * 10) * 0.12;
+    if ((me.cloak -= dt) <= 0) endCloak();
+  }
+}
+press('hook', () => {
+  if (hookCd > 0 || hook || !me.alive || me.down || car || state !== 'play') return;
+  camera.getWorldDirection(dir);
+  ray.set(camera.position, dir);
+  ray.near = camera.position.distanceTo(me.g.position) - 0.5;
+  ray.far = ray.near + 75;
+  const hit = ray.intersectObjects(solids)[0];
+  let target = null;
+  if (hit) {
+    const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+    target = hit.point.clone();
+    if (n.y <= 0.5) {
+      const top = new THREE.Box3().setFromObject(hit.object).max.y;
+      target.addScaledVector(n, -0.6);
+      target.y = top - hit.point.y < 14 ? top : Math.max(0, hit.point.y - 1.2);
+    }
+  } else target = ray.ray.intersectPlane(groundPlane, new THREE.Vector3());
+  if (!target || target.distanceTo(camera.position) > ray.far) return feed('Hook: no target in range');
+  hook = target;
+  hookCd = 6;
+  beep(300, 900, 0.25, 'sawtooth', 0.12);
+});
+press('jet', e => { $('jet').setPointerCapture(e.pointerId); jetting = true; });
+for (const type of ['pointerup', 'pointercancel']) $('jet').addEventListener(type, () => { jetting = false; });
+press('cloak', () => {
+  if (cloakCd > 0 || me.cloak > 0 || !me.alive || me.down || state !== 'play') return;
+  me.cloak = 5;
+  cloakCd = 25;
+  me.body.visible = false;
+  me.lod.material = cloakMat;
+  me.lod.visible = true;
+  beep(900, 200, 0.4, 'sine', 0.1);
+});
 
 /* ---------- Clash Squad and 1v1 ---------- */
 let mode = 'br', score = [0, 0], cash = 0, side = 0, conn = null, peer = null, sync = 0;
@@ -2227,6 +2328,7 @@ function wire(c, team) {
     if (!r) return;
     if (m.t === 's') {
       Object.assign(r, { x: m.x, z: m.z, y: m.y, yaw: m.a, crouch: m.c, prone: m.pr });
+      if (r.alive) r.g.visible = !m.k;
       equip(r, m.g);
     } else if (m.t === 'h') hurt(me, m.d, r);
     else if (m.t === 'f') tracer(new THREE.Vector3(...m.a), new THREE.Vector3(...m.b));

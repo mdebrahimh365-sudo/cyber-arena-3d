@@ -128,3 +128,11 @@ body.editing #combat .round{outline:2px dashed #ffc400}
 #settings nav{flex-wrap:wrap}
 #settings nav button{padding:6px 7px;min-width:0}
 #settings{height:270px}
+#hook{left:352px;bottom:12px}
+#jet{left:412px;bottom:12px}
+#cloak{left:472px;bottom:12px}
+#badge{left:50%;top:10px;transform:translateX(-50%);padding:5px 14px;border:2px solid #00e676;border-radius:16px;background:#003d1fcc;color:#69f0ae;font-weight:800;font-size:13px;box-shadow:0 0 14px #00e67688;pointer-events:none}
+#saybar,#quick button{font-family:'Noto Sans Bengali','Hind Siliguri','Nirmala UI',sans-serif}
+#saybar.pop{animation:sayin .35s}
+@keyframes sayin{from{transform:translateX(-50%) scale(1.6);opacity:0}to{transform:translateX(-50%) scale(1);opacity:1}}
+#quick{grid-template-columns:1fr 1fr}
