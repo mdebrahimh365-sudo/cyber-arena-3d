@@ -40,7 +40,8 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
-scene.add(new THREE.HemisphereLight(0xbfdcff, 0x6b5a3a, 0.7));
+const hemi = new THREE.HemisphereLight(0xbfdcff, 0x6b5a3a, 0.7);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffd59a, 2.6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -579,12 +580,14 @@ function finish(won) {
   localStorage.setItem('bi-m', saved('m') + 1);
   localStorage.setItem('bi-k', saved('k') + kills);
   if (won) localStorage.setItem('bi-w', saved('w') + 1);
+  track('wins', won ? 1 : 0);
   $('end').hidden = false;
 }
 function hurt(s, amount, by) {
   if (!s.alive || state !== 'play') return;
   if (by === me && s !== me) {
     popDamage(s, amount, headHit);
+    track('damage', Math.min(amount, 100));
     hitmark(headHit);
   }
   if (s === me && by && by.x !== undefined) dmgArrow(by);
@@ -610,6 +613,10 @@ function hurt(s, amount, by) {
   if (by === me) announce();
   firstBlood = true;
   feed(by ? `${by.name} eliminated ${s.name}` : `${s.name} fell to the Blue Zone`);
+  if (mode === 'train') {
+    s.respawn = 2.5;
+    return;
+  }
   if (mode !== 'br') {
     if (s === me) send({ t: 'd' });
     return checkRound();
@@ -730,6 +737,7 @@ function shoot() {
   const [, damage, delay, , spread, pellets] = guns[w.type];
   me.cool = delay;
   w.mag--;
+  if (mode === 'train') w.mag = cap(w.type);
   me.recoil = 0.14;
   me.emote = 0;
   const kick = { ak: 0.014, m4: 0.01, mp40: 0.007, sg: 0.05, awm: 0.08 }[w.type];
@@ -847,7 +855,7 @@ $('touch').addEventListener('pointerdown', e => {
 });
 $('touch').addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && e.buttons) touchMove(-1, e.clientX, e.clientY); });
 for (const type of ['pointerup', 'pointercancel']) $('touch').addEventListener(type, e => { if (e.pointerType === 'mouse') touchUp(-1); });
-const press = (id, fn) => $(id).addEventListener('pointerdown', fn);
+const press = (id, fn) => $(id).addEventListener('pointerdown', e => { if (!editing) fn(e); });
 press('fire', e => {
   $('fire').setPointerCapture(e.pointerId);
   firing = true;
@@ -894,6 +902,7 @@ $('again').onclick = () => location.reload();
 function sound() { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); }
 function enter() {
   sound();
+  setWeather(['noon', 'sunset', 'mist'][Math.floor(rand(0, 3))]);
   localStorage.setItem('bi-name', $('name').value);
   $('lobby').hidden = true;
   $('hud').hidden = false;
@@ -997,6 +1006,10 @@ function movePlayer(dt) {
 }
 function updateBot(b, dt) {
   if (b.remote) return animate(b, Math.hypot(b.x - b.g.position.x, b.z - b.g.position.z) > 0.02, dt, b.crouch);
+  if (b.dummy) {
+    if (b.mover) b.z = b.home.z + Math.sin(elapsed * 1.2 + b.phase) * 10;
+    return animate(b, !!b.mover, dt, false);
+  }
   if (b.down) return crawl(b, dt);
   const fallen = mode === 'cs' && state === 'play' && bots.concat(me).find(o => o !== b && o.team === b.team && o.alive && o.down && Math.hypot(o.x - b.x, o.z - b.z) < 14);
   if (fallen) {
@@ -1115,7 +1128,7 @@ function hud() {
   $('top').textContent = state === 'wait' ? `Match starts in ${Math.ceil(timer)}s` : state === 'plane' ? 'Drag to look around, then eject' : state === 'drop' ? 'Steer with the left stick' : '';
   $('count').textContent = `Alive: ${alive} | Kills: ${kills}`;
   $('map').hidden = mode !== 'br';
-  if (mode !== 'br') $('top').textContent = `${mode === 'cs' ? 'Clash Squad' : '1v1'}  ${score[0]} : ${score[1]}${state === 'buy' ? '  Buy ' + Math.ceil(timer) + 's' : ''}`;
+  if (mode !== 'br') $('top').textContent = `${mode === 'cs' ? 'Clash Squad' : mode === 'train' ? 'Training Ground' : '1v1'}  ${score[0]} : ${score[1]}${state === 'buy' ? '  Buy ' + Math.ceil(timer) + 's' : ''}`;
   $('frag').textContent = 'Frag ' + frags;
   $('smoke').textContent = 'Smoke ' + smokes;
   $('drive').hidden = !car && !(mode === 'br' && state === 'play' && nearCar());
@@ -1163,7 +1176,7 @@ function hud() {
 }
 
 /* ---------- Main loop ---------- */
-let boom = 6, due = 0, frames = 0, since = 0, hudTick = 0;
+let boom = 6, farCur = 200, fogMul = 1, due = 0, frames = 0, since = 0, hudTick = 0;
 const _head = new THREE.Vector3(), _to = new THREE.Vector3();
 function think(b, dt) {
   b.acc = (b.acc || 0) + dt;
@@ -1248,7 +1261,7 @@ function frame() {
     if ((hudTick -= dt) <= 0) hudTick = 0.1, hud();
   }
   const focus = state === 'plane' ? plane.position : me.g.position;
-  sun.position.set(focus.x + 30, 60, focus.z + 20);
+  sun.position.set(focus.x + sunOff.x, sunOff.y, focus.z + sunOff.z);
   sun.target.position.set(focus.x, 0, focus.z);
   effects(dt);
   renderer.render(scene, camera);
@@ -1279,18 +1292,18 @@ const helmets = [0xffc43d, 0xeeeeee, 0x7b1fa2, 0x3c4434];
 let helmet = 0;
 $('helmet').onclick = () => { me.helmet.material = mat(helmets[helmet++ % 4]); };
 const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 20), new THREE.ShaderMaterial({
-  side: THREE.BackSide, depthWrite: false, uniforms: { t: { value: 0 } },
+  side: THREE.BackSide, depthWrite: false, uniforms: { t: { value: 0 }, hor: { value: new THREE.Color(0xd9ad84) }, top: { value: new THREE.Color(0x1447ad) }, sc: { value: new THREE.Color(0xffbf66) }, sd: { value: new THREE.Vector3(30, 60, 20).normalize() } },
   vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `uniform float t;varying vec3 d;
+  fragmentShader: `uniform float t;uniform vec3 hor,top,sc,sd;varying vec3 d;
   float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}
   float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
   void main(){vec3 v=normalize(d);
-  vec3 c=mix(vec3(.85,.68,.52),vec3(.08,.28,.68),pow(max(v.y,0.),.5));
+  vec3 c=mix(hor,top,pow(max(v.y,0.),.5));
   vec2 p=v.xz/(v.y+.15)*2.+t*.02;
   float k=n(p)*.55+n(p*2.3)*.3+n(p*5.1)*.15;
   c=mix(c,vec3(1.,.95,.9),smoothstep(.5,.8,k)*smoothstep(0.,.2,v.y));
-  float s=max(dot(v,normalize(vec3(30,60,20))),0.);
-  c+=vec3(1.,.75,.4)*(pow(s,900.)*6.+pow(s,24.)*.4);
+  float s=max(dot(v,sd),0.);
+  c+=sc*(pow(s,900.)*6.+pow(s,24.)*.4);
   gl_FragColor=vec4(c,1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -1325,6 +1338,7 @@ function burst(at, color, count, size = 0.05, gravity = 12, speed = 3) {
 let elapsed = 0, smoke = 0;
 function effects(dt) {
   elapsed += dt;
+  weatherTick(dt);
   sky.position.copy(camera.position);
   sky.material.uniforms.t.value = elapsed;
   waves.offset.set(elapsed * 0.02, elapsed * 0.012);
@@ -1359,8 +1373,9 @@ function applySettings() {
   }
   camera.far = far;
   camera.updateProjectionMatrix();
-  scene.fog.near = far * 0.3;
-  scene.fog.far = far * 0.95;
+  farCur = far;
+  scene.fog.near = far * 0.3 * fogMul;
+  scene.fog.far = far * 0.95 * fogMul;
   sky.scale.setScalar(Math.min(1, far * 0.9 / 500));
   tufts.count = cfg.q === 'SMOOTH' ? 500 : 3000;
   $('fps').hidden = !cfg.show;
@@ -1618,6 +1633,7 @@ function popDamage(s, amount, head) {
 }
 function announce() {
   kills++;
+  track('kills', 1);
   if (mode === 'br') grantStreak(++streak);
   roundKills++;
   chain = performance.now() - lastKill < 10000 ? chain + 1 : 1;
@@ -1758,6 +1774,14 @@ function extras(dt) {
     beep(70, 45, 0.16, 'sine', 0.5);
     setTimeout(() => beep(60, 40, 0.18, 'sine', 0.4), 170);
   }
+  if (pingT > 0) {
+    pingT -= dt;
+    popPoint.copy(pingAt).project(camera);
+    $('ping').hidden = pingT <= 0 || popPoint.z > 1;
+    $('ping').style.left = (popPoint.x + 1) / 2 * innerWidth + 'px';
+    $('ping').style.top = (1 - popPoint.y) / 2 * innerHeight + 'px';
+  }
+  if (mode === 'train') trainTick(dt);
   if (mode !== 'br' || state !== 'play') return;
   if (!red && (redNext -= dt) <= 0) {
     const a = rand(0, 6.3), r = rand(0, zone * 0.7);
@@ -1820,6 +1844,10 @@ const owned = new Set(JSON.parse(localStorage.getItem('bi-own') || '[]'));
 function unlock(id, cost) {
   if (owned.has(id)) return true;
   const gold = saved('gold');
+  if (!isFinite(cost)) {
+    $('vmsg').textContent = 'Win this in Luck Royale';
+    return false;
+  }
   if (gold < cost) {
     $('vmsg').textContent = `Needs ${cost} Gold (you have ${gold})`;
     return false;
@@ -1831,11 +1859,12 @@ function unlock(id, cost) {
   return true;
 }
 const hex = c => '#' + c.toString(16).padStart(6, '0');
-[[0xf57c00, 300], [0xc2185b, 500], [0x00acc1, 800]].forEach(([c, cost]) => {
+[[0xf57c00, 300], [0xc2185b, 500], [0x00acc1, 800], [0x6a1b9a, Infinity], [0xfdd835, Infinity]].forEach(([c, cost]) => {
   const b = document.createElement('button');
   b.style.background = hex(c);
   b.textContent = owned.has('o' + c) ? '' : '🔒';
-  b.title = `${cost} Gold`;
+  b.title = isFinite(cost) ? `${cost} Gold` : 'Luck Royale only';
+  b.dataset.id = 'o' + c;
   b.onclick = () => {
     if (!unlock('o' + c, cost)) return;
     b.textContent = '';
@@ -1850,15 +1879,244 @@ let gunMat = mats[0x2a2d33];
   b.style.background = hex(c);
   b.textContent = owned.has('g' + c) ? '' : '🔒';
   b.title = `Gun skin, ${cost} Gold`;
+  b.dataset.id = 'g' + c;
   b.onclick = () => {
     if (!unlock('g' + c, cost)) return;
     b.textContent = '';
-    const next = new THREE.MeshStandardMaterial({ color: c, metalness: 0.9, roughness: 0.2 });
+    const next = new THREE.MeshStandardMaterial({ color: c, metalness: 0.9, roughness: 0.2, emissive: c, emissiveIntensity: 0.35 });
     me.gun.traverse(o => { if (o.isMesh && o.material === gunMat) o.material = next; });
     gunMat = next;
   };
   $('weapons').appendChild(b);
 });
+
+/* ---------- v2: weather, Luck Royale, missions, training, HUD editor, quick chat ---------- */
+const sunOff = new THREE.Vector3(30, 60, 20), skyU = sky.material.uniforms, tmpC = new THREE.Color(), tmpV = new THREE.Vector3();
+const weathers = {
+  noon: { top: 0x1560c8, hor: 0xbfd8ee, sc: 0xfff2d0, dir: [20, 90, 15], light: 0xfff3d6, power: 2.8, hemi: 0xbfdcff, fog: 0xcfdbe6, mul: 1, name: 'Bright Noon' },
+  sunset: { top: 0x2b3a8a, hor: 0xf4a259, sc: 0xffa040, dir: [90, 22, 30], light: 0xff9a4d, power: 2.2, hemi: 0xffc9a0, fog: 0xe8b48a, mul: 0.9, name: 'Golden Sunset' },
+  mist: { top: 0x7f93a6, hor: 0xcfd8de, sc: 0xdde6f0, dir: [30, 40, 20], light: 0xdde6f0, power: 1.4, hemi: 0xdfe8f0, fog: 0xc9d3da, mul: 0.45, name: 'Misty Morning' }
+};
+let wx = weathers.noon;
+function setWeather(key) {
+  wx = weathers[key];
+  feed('Weather: ' + wx.name);
+}
+function weatherTick(dt) {
+  const k = Math.min(1, dt * 0.7);
+  skyU.top.value.lerp(tmpC.set(wx.top), k);
+  skyU.hor.value.lerp(tmpC.set(wx.hor), k);
+  skyU.sc.value.lerp(tmpC.set(wx.sc), k);
+  tmpV.set(...wx.dir).normalize();
+  skyU.sd.value.lerp(tmpV, k).normalize();
+  sunOff.lerp(tmpV.multiplyScalar(70), k);
+  sun.color.lerp(tmpC.set(wx.light), k);
+  sun.intensity += (wx.power - sun.intensity) * k;
+  hemi.color.lerp(tmpC.set(wx.hemi), k);
+  scene.fog.color.lerp(tmpC.set(wx.fog), k);
+  fogMul += (wx.mul - fogMul) * k;
+  scene.fog.near = farCur * 0.3 * fogMul;
+  scene.fog.far = farCur * 0.95 * fogMul;
+}
+
+const today = new Date().toISOString().slice(0, 10);
+let mis = JSON.parse(localStorage.getItem('bi-mis') || '{}');
+const saveMis = () => localStorage.setItem('bi-mis', JSON.stringify(mis));
+if (mis.day !== today) {
+  mis = { day: today, kills: 0, damage: 0, wins: 0, claimed: [] };
+  saveMis();
+}
+function track(k, n) {
+  if (mode === 'train' || !n) return;
+  mis[k] += n;
+  saveMis();
+}
+const missionDefs = [['kills', 'Eliminate 3 enemies', 3, 60, 10], ['damage', 'Deal 500 damage', 500, 80, 10], ['wins', 'Win 1 match', 1, 150, 30]];
+function renderMissions() {
+  $('mlist').innerHTML = missionDefs.map(([k, text, goal, gold, rp]) => {
+    const v = Math.min(goal, Math.floor(mis[k])), done = mis.claimed.includes(k), ready = v >= goal && !done;
+    return `<div><span>${text} (${v}/${goal})<br><small>+${gold} Gold, +${rp} RP</small></span><button data-claim="${k}" class="${ready ? 'glow' : ''}" ${ready ? '' : 'disabled'}>${done ? 'Claimed' : 'CLAIM'}</button></div>`;
+  }).join('');
+}
+$('mlist').onclick = e => {
+  const k = e.target.dataset.claim, d = missionDefs.find(m => m[0] === k);
+  if (!d || mis.claimed.includes(k) || mis[k] < d[2]) return;
+  mis.claimed.push(k);
+  localStorage.setItem('bi-gold', saved('gold') + d[3]);
+  localStorage.setItem('bi-rp', saved('rp') + d[4]);
+  saveMis();
+  $('gold').textContent = saved('gold');
+  showRank();
+  renderMissions();
+};
+const prizes = [['Gold Dragon gun', 'g', 0xd4af37], ['Neon Cyan gun', 'g', 0x00e5ff], ['Crimson Dragon gun', 'g', 0xb71c1c], ['Amber Ops outfit', 'o', 0xf57c00], ['Violet Ghost outfit', 'o', 0x6a1b9a], ['Solar Flare outfit', 'o', 0xfdd835], ['+50 Gold', 'b', 50]];
+const cells = prizes.map(p => $('reel').appendChild(Object.assign(document.createElement('div'), { textContent: p[0] })));
+let spinning = false;
+function award([name, kind, v]) {
+  let text;
+  if (kind === 'b') {
+    localStorage.setItem('bi-gold', saved('gold') + v);
+    text = `You won ${name}!`;
+  } else if (owned.has(kind + v)) {
+    localStorage.setItem('bi-gold', saved('gold') + 40);
+    text = `${name}: duplicate, +40 Gold`;
+  } else {
+    localStorage.setItem('bi-own', JSON.stringify([...owned.add(kind + v)]));
+    const lock = document.querySelector(`[data-id="${kind + v}"]`);
+    if (lock) lock.textContent = '';
+    text = `Unlocked ${name}! Equip it in the Vault or Weapon tab.`;
+  }
+  $('luckmsg').textContent = text;
+  $('gold').textContent = saved('gold');
+}
+$('spin').onclick = () => {
+  const gold = saved('gold');
+  if (spinning) return;
+  if (gold < 100) {
+    $('luckmsg').textContent = `Need 100 Gold (you have ${gold})`;
+    return;
+  }
+  localStorage.setItem('bi-gold', gold - 100);
+  $('gold').textContent = gold - 100;
+  spinning = true;
+  const pick = Math.floor(rand(0, prizes.length)), total = 21 + pick;
+  let step = 0;
+  const run = () => {
+    cells.forEach((c, j) => c.classList.toggle('on', j === step % 7));
+    beep(500 + (step % 7) * 90, 500 + (step % 7) * 90, 0.04, 'square', 0.06);
+    if (step++ < total) return void setTimeout(run, 50 + step * step * 0.3);
+    spinning = false;
+    beep(600, 1600, 0.4, 'triangle', 0.15);
+    award(prizes[pick]);
+  };
+  run();
+};
+$('tabLuck').onclick = () => { $('luckmsg').textContent = 'Spin costs 100 Gold'; $('luck').hidden = false; };
+$('tabMis').onclick = () => { renderMissions(); $('missions').hidden = false; };
+document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => { $(b.dataset.close).hidden = true; }; });
+$('leave').onclick = () => location.reload();
+
+const racks = [];
+let rackTimer = 0;
+function trainTick(dt) {
+  gloos = 99;
+  pickup();
+  for (const s of bots.concat(me)) if (!s.alive && s.respawn !== undefined && (s.respawn -= dt) <= 0) {
+    s.respawn = undefined;
+    place(s, s.team, s.home.x, s.home.z);
+  }
+  if ((rackTimer -= dt) <= 0) {
+    rackTimer = 1;
+    for (const r of racks) if (!loot.some(l => l.rack === r)) {
+      addLoot(r.x, r.z, r.kind);
+      loot[loot.length - 1].rack = r;
+    }
+  }
+}
+function startTrain() {
+  mode = 'train';
+  enter();
+  zone = 40;
+  clock = 100;
+  score = [0, 0];
+  [['ak', 390], ['m4', 395], ['sg', 400], ['mp40', 405], ['awm', 410]].forEach(([kind, z]) => racks.push({ kind, x: -24, z }));
+  const add = (name, x, z, extra) => {
+    const b = soldier(extra.dummy ? skins[3] : skins[1], name);
+    Object.assign(b, { team: 1, home: { x, z } }, extra);
+    bots.push(b);
+    return b;
+  };
+  add('Dummy_1', 22, 394, { dummy: true });
+  add('Dummy_2', 22, 406, { dummy: true });
+  add('Mover_1', 25, 400, { dummy: true, mover: true, phase: 0 });
+  add('Mover_2', 16, 400, { dummy: true, mover: true, phase: 2 });
+  for (let i = 0; i < 3; i++) equip(add('Bot_0' + (i + 1), 14, 392 + i * 8, { weapon: 'ak' }), 'ak');
+  me.home = { x: -14, z: 400 };
+  place(me, 0, -14, 400);
+  bots.forEach(b => place(b, 1, b.home.x, b.home.z));
+  yaw = Math.PI / 2;
+  pitch = 0.2;
+  state = 'play';
+  $('buy').hidden = true;
+}
+
+const editable = ['fire', 'jump', 'crouch', 'prone', 'scope', 'gloo', 'skill', 'med', 'reload'];
+let editing = false;
+let layout = Object.assign({ size: 1, op: 1, pos: {} }, JSON.parse(localStorage.getItem('bi-hud') || '{}'));
+function applyHud() {
+  for (const id of editable) {
+    const el = $(id), p = layout.pos[id];
+    Object.assign(el.style, p ? { left: p[0] + 'px', top: p[1] + 'px', right: 'auto', bottom: 'auto' } : { left: '', top: '', right: '', bottom: '' });
+    el.style.opacity = layout.op;
+    el.style.transform = `scale(${layout.size})`;
+  }
+}
+for (const id of editable) {
+  const el = $(id);
+  let grab = null;
+  el.addEventListener('pointerdown', e => {
+    if (!editing) return;
+    const r = el.getBoundingClientRect();
+    grab = { x: e.clientX - r.left, y: e.clientY - r.top };
+    el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener('pointermove', e => {
+    if (!editing || !grab) return;
+    const left = e.clientX - grab.x - el.offsetWidth * (1 - layout.size) / 2, top = e.clientY - grab.y - el.offsetHeight * (1 - layout.size) / 2;
+    layout.pos[id] = [left, top];
+    applyHud();
+  });
+  for (const type of ['pointerup', 'pointercancel']) el.addEventListener(type, () => { grab = null; });
+}
+$('customhud').onclick = () => {
+  $('settings').hidden = true;
+  editing = true;
+  document.body.classList.add('editing');
+  $('hud').hidden = false;
+  $('hudbar').hidden = false;
+  $('hsize').value = layout.size;
+  $('hop').value = layout.op;
+};
+$('hsize').oninput = () => { layout.size = +$('hsize').value; applyHud(); };
+$('hop').oninput = () => { layout.op = +$('hop').value; applyHud(); };
+$('hsave').onclick = () => {
+  localStorage.setItem('bi-hud', JSON.stringify(layout));
+  editing = false;
+  document.body.classList.remove('editing');
+  $('hudbar').hidden = true;
+  if (state === 'lobby') $('hud').hidden = true;
+};
+$('hreset').onclick = () => {
+  layout = { size: 1, op: 1, pos: {} };
+  localStorage.removeItem('bi-hud');
+  $('hsize').value = $('hop').value = 1;
+  applyHud();
+};
+applyHud();
+
+const sayings = ['Enemy Ahead!', 'Need Medkit!', 'Follow Me!', 'Nice Shot!'];
+let sayTimer, pingAt = new THREE.Vector3(), pingT = 0;
+function say(i, mine = true) {
+  $('saybar').textContent = (mine ? 'You: ' : 'Friend: ') + sayings[i];
+  $('saybar').hidden = false;
+  clearTimeout(sayTimer);
+  sayTimer = setTimeout(() => { $('saybar').hidden = true; }, 2500);
+  beep(1300, 1300, 0.06, 'square', 0.08);
+  setTimeout(() => beep(900, 900, 0.08, 'square', 0.08), 90);
+  if (!mine) return;
+  if (i === 0) {
+    camera.getWorldDirection(dir);
+    ray.set(camera.position, dir);
+    ray.near = 0;
+    ray.far = 120;
+    const hit = ray.intersectObjects(solids.concat(bots.filter(b => b.alive && b.g.visible).map(b => b.g)), true)[0];
+    pingAt.copy(hit ? hit.point : camera.position).addScaledVector(dir, hit ? 0 : 40);
+    pingT = 5;
+  }
+  send({ t: 'c', i });
+}
+press('chat', () => { $('quick').hidden = !$('quick').hidden; });
+document.querySelectorAll('[data-say]').forEach(b => { b.onclick = () => { say(+b.dataset.say); $('quick').hidden = true; }; });
 
 /* ---------- Clash Squad and 1v1 ---------- */
 let mode = 'br', score = [0, 0], cash = 0, side = 0, conn = null, peer = null, sync = 0;
@@ -1974,6 +2232,7 @@ function wire(c, team) {
     else if (m.t === 'f') tracer(new THREE.Vector3(...m.a), new THREE.Vector3(...m.b));
     else if (m.t === 'w') wall(m.x, m.z, m.a);
     else if (m.t === 'n') launch(m.k, m.p, m.v, false);
+    else if (m.t === 'c') say(m.i, false);
     else if (m.t === 'd' && r.alive) {
       r.alive = r.g.visible = false;
       announce();
@@ -2015,6 +2274,7 @@ document.querySelectorAll('[data-mode]').forEach(b => {
 $('start').onclick = () => {
   if (peer) peer.destroy();
   if (picked === 'br') startBR();
+  else if (picked === 'train') startTrain();
   else startArena('cs');
 };
 bake(world.flatMap(o => o.isGroup ? o.children.slice() : o).filter(o => o.isMesh && !o.isInstancedMesh), scene, true);
