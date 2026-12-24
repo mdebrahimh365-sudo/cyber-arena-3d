@@ -12,13 +12,16 @@
 <div id="card"><button id="avatar" aria-label="Profile">FR</button><div><input id="name" maxlength="12" aria-label="Player name"><br><span id="lvl"></span> <span id="uid"></span> <button id="copy">Copy UID</button><br><select id="district" aria-label="Home district"></select></div><b>Gold <span id="gold"></span></b><b>Diamonds <span id="gems"></span></b><b id="rank"></b></div>
 <div id="tabs"><div id="vault" hidden><div id="skins"></div><span id="vmsg"></span><button id="helmet">Helmet color</button></div>
 <div id="weapons" hidden><button data-gun="ak">AKM</button><button data-gun="sg">M1887</button><button data-gun="mp40">MP40</button><button data-gun="awm">AWM</button></div>
-<button id="tabVault">VAULT</button> <button id="tabWeapon">WEAPON</button> <button id="tabLuck">LUCK ROYALE</button> <button id="tabMis">MISSIONS</button> <button id="tabBoard">DISTRICTS</button></div>
+<button id="tabVault">VAULT</button> <button id="tabWeapon">WEAPON</button> <button id="tabLuck">LUCK ROYALE</button> <button id="tabMis">MISSIONS</button> <button id="tabBoard">DISTRICTS</button> <button id="tabFriends">FRIENDS</button> <button id="tabDaily">DAILY BONUS</button></div>
 <button id="gear" aria-label="Graphics settings"><svg viewBox="0 0 24 24"><path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8l3 3M5 19l3-3m8-8l3-3M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0"/></svg></button>
 <div id="modes"><div id="room" hidden><p id="status">Play a friend 1v1</p><button id="create">Create Room</button> <input id="code" maxlength="4" inputmode="numeric" placeholder="Code" aria-label="Room code"> <button id="join">Join Room</button></div>
 <button data-mode="br" class="on">Battle Royale</button> <button data-mode="cs">Clash Squad 4v4</button> <button data-mode="duel">1v1 Room</button> <button data-mode="train">Training</button></div>
 <button id="start">START</button>
 <div id="logo">ঢাকা ক্ল্যাশ 3D</div>
 <div id="badge">⚡ ULTRA-LITE · 60 FPS</div>
+<div id="friends" class="modal" hidden><h3>Friends</h3><p id="myuid"></p><div class="frow"><input id="fuid" maxlength="8" placeholder="Friend UID" inputmode="numeric"><button id="fadd">Add</button></div><div id="flist"></div><p id="fmsg"></p><button data-close="friends">Close</button></div>
+<div id="daily" class="modal" hidden><h3>Daily Login Bonus</h3><p id="dtext"></p><button id="dclaim" class="glow">CLAIM</button><button data-close="daily">Close</button></div>
+<button id="mic" class="round" aria-label="Microphone">🎤</button><button id="spk" class="round on" aria-label="Speaker">🔊</button>
 <div id="board" class="modal" hidden><h3>District Leaderboard</h3><div id="blist"></div><button data-close="board">Close</button></div>
 <div id="luck" class="modal" hidden><h3>Luck Royale</h3><div id="reel"></div><p id="luckmsg"></p><button id="spin">SPIN (100 Gold)</button><button data-close="luck">Close</button></div>
 <div id="missions" class="modal" hidden><h3>Daily Missions</h3><div id="mlist"></div><button data-close="missions">Close</button></div>

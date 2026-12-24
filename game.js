@@ -22,7 +22,7 @@ function beep(from, to, dur, type = 'sawtooth', vol = 0.1, level = cfg.sfx) {
 
 /* ---------- Scene ---------- */
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.3));
+renderer.setPixelRatio(Math.max(1, Math.min(devicePixelRatio, 1.5)));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -577,6 +577,7 @@ function finish(won) {
   $('sub').textContent = won ? 'BOOYAH MAMA!' : 'আবার চেষ্টা কর!';
   if (won) setTimeout(celebrate, 60);
   $('share').hidden = !won;
+  if (won) fanfare();
   $('result').style.color = won ? '#ffc43d' : '#ff5252';
   $('summary').textContent = `${$('name').value}: ${kills} kills${mode === 'br' ? ', place #' + place : ', rounds ' + score.join(' : ')}\n${rp >= 0 ? '+' : ''}${rp} RP, +${gold} Gold`;
   $('endrank').textContent = `◆ ${tier[0]} ${after} RP${tierOf(before)[0] !== tier[0] ? '  RANK UP!' : ''}`;
@@ -750,8 +751,7 @@ function shoot() {
   pitch -= kick;
   debt += kick * 0.7;
   yaw += rand(-kick, kick) * 0.4;
-  const light = ['ak', 'm4', 'mp40'].includes(w.type);
-  beep(light ? 900 : 400, 60, light ? 0.1 : 0.35, 'sawtooth', me.sil ? 0.025 : 0.1);
+  gunSound(w.type, me.sil);
   scene.updateMatrixWorld();
   const targets = solids.concat(foes.map(b => b.g));
   let head = false, any = false;
@@ -908,6 +908,9 @@ $('again').onclick = () => location.reload();
 function sound() { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); }
 function enter() {
   sound();
+  if (lobbyPeer) lobbyPeer.destroy();
+  lobbyPeer = null;
+  if (mate) mate.g.visible = false;
   setWeather(['noon', 'sunset', 'mist'][Math.floor(rand(0, 3))]);
   localStorage.setItem('bi-name', $('name').value);
   $('lobby').hidden = true;
@@ -1068,7 +1071,7 @@ function updateBot(b, dt) {
   if (mode === 'br') {
     const d = Math.hypot(b.x - me.x, b.z - me.z);
     b.g.visible = d < 130;
-    b.body.visible = d < (cfg.q === 'SMOOTH' ? 28 : 55);
+    b.body.visible = d < (cfg.q === 'SMOOTH' ? 28 : 55) / (1 + detail * 0.3);
     b.lod.visible = !b.body.visible;
   }
   let target = null, best = b.weapon === 'sg' ? 16 : 32;
@@ -1203,7 +1206,7 @@ function hud() {
 }
 
 /* ---------- Main loop ---------- */
-let boom = 6, farCur = 200, fogMul = 1, due = 0, frames = 0, since = 0, hudTick = 0;
+let boom = 6, farCur = 200, fogMul = 1, detail = 0, due = 0, frames = 0, since = 0, hudTick = 0;
 const _head = new THREE.Vector3(), _to = new THREE.Vector3();
 function think(b, dt) {
   b.acc = (b.acc || 0) + dt;
@@ -1230,6 +1233,10 @@ function frame() {
   if (state === 'lobby') {
     me.yaw = lobbySpin;
     animate(me, false, dt, false);
+    if (mate) {
+      mate.yaw = lobbySpin;
+      animate(mate, false, dt, false);
+    }
     camera.position.set(-300, 1.9, 4.6);
     camera.lookAt(-300, 1.2, 0);
   } else if (state !== 'end' && ($('settings').hidden || conn)) {
@@ -1350,7 +1357,7 @@ Object.assign(zoneWall.material, { map: stripes, opacity: 0.45, blending: THREE.
 const particles = [], spare = [], fxMats = {};
 function burst(at, color, count, size = 0.05, gravity = 12, speed = 3) {
   const m = fxMats[color] || (fxMats[color] = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false }));
-  const limit = cfg.q === 'SMOOTH' ? 35 : 100;
+  const limit = (cfg.q === 'SMOOTH' ? 35 : 100) >> detail;
   for (let i = 0; i < count && particles.length < limit; i++) {
     const q = spare.pop() || { p: new THREE.Mesh(sphere, m), v: new THREE.Vector3() };
     if (!q.p.parent) scene.add(q.p);
@@ -1368,6 +1375,7 @@ let elapsed = 0, smoke = 0;
 function effects(dt) {
   elapsed += dt;
   weatherTick(dt);
+  adapt(dt);
   sky.position.copy(camera.position);
   sky.material.uniforms.t.value = elapsed;
   waves.offset.set(elapsed * 0.02, elapsed * 0.012);
@@ -1392,21 +1400,21 @@ function effects(dt) {
 const presets = { SMOOTH: [0, 200], STANDARD: [1024, 300], ULTRA: [2048, 600] };
 function applySettings() {
   const [shadow, far] = presets[cfg.q] || presets.SMOOTH;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.setPixelRatio(Math.max(1, Math.min(devicePixelRatio, 1.5)));
   resize();
-  sun.castShadow = shadow > 0;
+  sun.castShadow = shadow > 0 && detail < 2;
   if (shadow && sun.shadow.mapSize.x !== shadow) {
     sun.shadow.mapSize.set(shadow, shadow);
     if (sun.shadow.map) sun.shadow.map.dispose();
     sun.shadow.map = null;
   }
-  camera.far = far;
+  camera.far = far * [1, 0.8, 0.65, 0.5][detail];
   camera.updateProjectionMatrix();
-  farCur = far;
+  farCur = far * [1, 0.8, 0.65, 0.5][detail];
   scene.fog.near = far * 0.3 * fogMul;
   scene.fog.far = far * 0.95 * fogMul;
   sky.scale.setScalar(Math.min(1, far * 0.9 / 500));
-  tufts.count = cfg.q === 'SMOOTH' ? 500 : 3000;
+  tufts.count = (cfg.q === 'SMOOTH' ? 500 : 3000) >> detail;
   $('fps').hidden = !cfg.show;
   localStorage.setItem('bi-cfg', JSON.stringify(cfg));
 }
@@ -2303,6 +2311,7 @@ mansion(125, -100);
   box(0.1, 6, 0.1, 0x999999, x, 3, z, scene, false);
   mesh(new THREE.PlaneGeometry(2.4, 1.5), flagMat, x + 1.25, 5.2, z, scene, false);
 });
+const groves = [];
 function spots(n) {
   const out = [];
   while (out.length < n) {
@@ -2329,6 +2338,7 @@ function grove(n, h, trunkColor, crownColor, spread) {
     crown.setMatrixAt(i, o.matrix);
   });
   scene.add(trunk, crown);
+  groves.push(trunk, crown);
 }
 grove(90, 7, 0x8d6e53, 0x2e7d32, 2.6);
 grove(70, 3, 0x7cb342, 0x9ccc65, 1.8);
@@ -2478,6 +2488,185 @@ function shareCard() {
   });
 }
 $('share').onclick = shareCard;
+
+/* ---------- Adaptive performance, sound pack, daily bonus, friends and voice ---------- */
+let lowTime = 0, noiseBuf = null;
+function adapt(dt) {
+  if (state !== 'play') return void (lowTime = 0);
+  lowTime = dt > 1 / 38 ? lowTime + dt : Math.max(0, lowTime - dt);
+  if (lowTime > 3 && detail < 3) {
+    detail++;
+    lowTime = 0;
+    groves.forEach(g => { g.visible = detail < 2; });
+    applySettings();
+    feed('Auto performance level ' + detail);
+  }
+}
+function puff(dur, vol, freq) {
+  if (!ac || !+cfg.sfx) return;
+  if (!noiseBuf) {
+    noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const src = ac.createBufferSource(), filter = ac.createBiquadFilter(), gain = ac.createGain(), t = ac.currentTime;
+  src.buffer = noiseBuf;
+  filter.type = 'lowpass';
+  filter.frequency.value = freq;
+  gain.gain.setValueAtTime(vol * cfg.sfx, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(ac.destination);
+  src.start();
+  src.stop(t + dur);
+}
+const gunProfiles = { ak: [1000, 90, 0.16, 'sawtooth', 0.11, 0.14, 4000], m4: [1250, 130, 0.11, 'sawtooth', 0.09, 0.1, 5000], mp40: [1500, 220, 0.07, 'square', 0.07, 0.07, 6000], sg: [320, 45, 0.35, 'sawtooth', 0.16, 0.3, 2500], awm: [260, 35, 0.6, 'sawtooth', 0.2, 0.5, 3000] };
+function gunSound(type, silenced) {
+  if (silenced) {
+    puff(0.08, 0.15, 1800);
+    return beep(500, 200, 0.06, 'sine', 0.04);
+  }
+  const p = gunProfiles[type] || gunProfiles.ak;
+  beep(p[0], p[1], p[2], p[3], p[4]);
+  puff(p[5], 0.25, p[6]);
+}
+function fanfare() {
+  [523, 659, 784, 1047, 1319].forEach((f, i) => setTimeout(() => beep(f, f, 0.25, 'triangle', 0.15), i * 160));
+}
+const dayKey = new Date().toISOString().slice(0, 10), yesterday = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+const loginState = () => JSON.parse(localStorage.getItem('bi-login') || '{"day":"","streak":0}');
+function dailyInfo() {
+  const l = loginState(), ready = l.day !== dayKey, next = ready ? Math.min(7, (l.day === yesterday ? l.streak : 0) + 1) : l.streak;
+  return { ready, next, gold: 40 + next * 20 };
+}
+$('tabDaily').classList.toggle('glow', dailyInfo().ready);
+$('tabDaily').onclick = () => {
+  const d = dailyInfo();
+  $('dtext').textContent = d.ready ? `Day ${d.next} reward: ${d.gold} Gold` : `Claimed today (day ${d.next}). Come back tomorrow!`;
+  $('dclaim').disabled = !d.ready;
+  $('daily').hidden = false;
+};
+$('dclaim').onclick = () => {
+  const d = dailyInfo();
+  if (!d.ready) return;
+  localStorage.setItem('bi-login', JSON.stringify({ day: dayKey, streak: d.next }));
+  localStorage.setItem('bi-gold', saved('gold') + d.gold);
+  $('gold').textContent = saved('gold');
+  $('tabDaily').classList.remove('glow');
+  $('dtext').textContent = `+${d.gold} Gold claimed!`;
+  $('dclaim').disabled = true;
+  beep(600, 1500, 0.3, 'triangle', 0.15);
+};
+
+let lobbyPeer = null, link = null, mate = null, mic = null, friends = JSON.parse(localStorage.getItem('bi-friends') || '[]');
+const requests = [], online = new Set(), voice = new Audio(), say2 = t => { $('fmsg').textContent = t; };
+const peerId = u => 'dc-' + u;
+voice.autoplay = true;
+function addFriend(id, name) {
+  if (!friends.some(f => f.uid === id)) friends.push({ uid: id, name });
+  localStorage.setItem('bi-friends', JSON.stringify(friends));
+  renderFriends();
+}
+function showMate(name) {
+  if (!mate) mate = soldier(skins[2], name);
+  mate.name = name;
+  mate.x = -298.4;
+  mate.z = 0;
+  mate.g.visible = true;
+  say2(`${name} is standing beside you`);
+}
+function dial(id, onOpen) {
+  const c = lobbyPeer.connect(peerId(id));
+  c.on('open', () => onOpen(c));
+  return c;
+}
+function renderFriends() {
+  $('myuid').textContent = 'Your UID: ' + uid;
+  $('flist').innerHTML = requests.map((r, i) => `<div><span>${r.invite ? '🎮 Invite from' : '👋 Request:'} ${r.name} (${r.uid})</span><button data-act="ok" data-i="${i}">Accept</button><button data-act="no" data-i="${i}">No</button></div>`).join('') +
+    friends.map((f, i) => `<div><span>${online.has(f.uid) ? '🟢' : '⚪'} ${f.name} (${f.uid})</span><button data-act="inv" data-i="${i}">+ Invite</button><button data-act="del" data-i="${i}">✕</button></div>`).join('');
+}
+function startLobbyPeer() {
+  if (!window.Peer) return;
+  lobbyPeer = new Peer(peerId(uid));
+  lobbyPeer.on('error', e => say2(e.type === 'peer-unavailable' ? 'Friend is offline or UID not found' : e.type === 'unavailable-id' ? 'Friends are active in another tab' : 'Friend service unavailable'));
+  lobbyPeer.on('connection', c => c.on('data', m => {
+    if (m.t === 'req') requests.push({ uid: m.uid, name: m.name });
+    else if (m.t === 'inv') requests.push({ uid: m.uid, name: m.name, invite: true, c });
+    else if (m.t === 'acc') addFriend(m.uid, m.name);
+    else if (m.t === 'join') {
+      link = c;
+      showMate(m.name);
+    }
+    renderFriends();
+  }));
+  lobbyPeer.on('call', call => {
+    call.answer(mic || undefined);
+    call.on('stream', st => { voice.srcObject = st; voice.play().catch(() => {}); });
+  });
+}
+$('tabFriends').onclick = () => {
+  $('friends').hidden = false;
+  renderFriends();
+  if (lobbyPeer) friends.forEach(f => {
+    const c = dial(f.uid, conn => { online.add(f.uid); renderFriends(); conn.close(); });
+    c.on('error', () => {});
+  });
+};
+$('fadd').onclick = () => {
+  const id = $('fuid').value.trim();
+  if (!lobbyPeer) return say2('Friend service unavailable');
+  if (id.length !== 8 || id === uid) return say2('Enter your friend\'s 8-digit UID');
+  dial(id, c => {
+    c.send({ t: 'req', uid, name: $('name').value || 'Player' });
+    say2('Request sent');
+    setTimeout(() => c.close(), 500);
+  });
+};
+$('flist').onclick = e => {
+  const { act, i } = e.target.dataset;
+  if (!act) return;
+  if (act === 'del') friends.splice(i, 1), localStorage.setItem('bi-friends', JSON.stringify(friends));
+  else if (act === 'no') requests.splice(i, 1);
+  else if (act === 'ok') {
+    const r = requests.splice(i, 1)[0];
+    if (r.invite) {
+      link = r.c;
+      r.c.send({ t: 'join', name: $('name').value || 'Player' });
+      showMate(r.name);
+    } else {
+      addFriend(r.uid, r.name);
+      dial(r.uid, c => { c.send({ t: 'acc', uid, name: $('name').value || 'Player' }); setTimeout(() => c.close(), 500); });
+    }
+  } else if (act === 'inv') {
+    const f = friends[i];
+    dial(f.uid, c => {
+      c.send({ t: 'inv', uid, name: $('name').value || 'Player' });
+      link = c;
+      say2('Invite sent to ' + f.name);
+    }).on('error', () => say2('Friend is offline'));
+  }
+  renderFriends();
+};
+$('mic').onclick = async () => {
+  if (mic) {
+    mic.getTracks().forEach(t => t.stop());
+    mic = null;
+    return void $('mic').classList.remove('on');
+  }
+  try {
+    mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+    $('mic').classList.add('on');
+    if (link && lobbyPeer) lobbyPeer.call(link.peer, mic).on('stream', st => { voice.srcObject = st; voice.play().catch(() => {}); });
+  } catch (err) {
+    say2('Microphone permission denied');
+  }
+};
+$('spk').onclick = () => {
+  voice.muted = !voice.muted;
+  $('spk').classList.toggle('on', !voice.muted);
+};
+startLobbyPeer();
 
 /* ---------- Clash Squad and 1v1 ---------- */
 let mode = 'br', score = [0, 0], cash = 0, side = 0, conn = null, peer = null, sync = 0;

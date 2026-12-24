@@ -180,3 +180,11 @@ select{font:600 12px system-ui,sans-serif;color:#fff;background:#10161d;border:1
 #blist .me{color:#ffc400;font-weight:800}
 #blist small{display:block;margin-top:6px;font-size:10px;opacity:.8}
 #share{padding:12px 24px;background:#00a86b;z-index:1}
+#mic,#spk{top:58px;width:40px;height:40px;font-size:16px;left:auto}
+#mic{right:max(60px,calc(env(safe-area-inset-right) + 60px))}
+#spk{right:max(12px,env(safe-area-inset-right))}
+#mic.on,#spk.on{border:2px solid #00e676;box-shadow:0 0 10px #00e676}
+#flist div{display:flex;gap:5px;align-items:center;margin:6px 0;font-size:12px;text-align:left}
+#flist span{flex:1}
+.frow{display:flex;gap:6px;justify-content:center;margin:8px 0}
+#fmsg{font-size:11px;min-height:14px}
