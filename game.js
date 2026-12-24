@@ -902,12 +902,14 @@ press('med', () => {
     beep(400, 800, 0.3, 'sine');
   }
 });
-document.addEventListener('touchmove', e => { if (e.target.type !== 'range') e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', e => { if (e.target.type !== 'range' && !e.target.closest('.scroll')) e.preventDefault(); }, { passive: false });
 document.addEventListener('contextmenu', e => e.preventDefault());
 $('again').onclick = () => location.reload();
 function sound() { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); }
 function enter() {
   sound();
+  closeAll();
+  $('vault').hidden = $('weapons').hidden = true;
   if (lobbyPeer) lobbyPeer.destroy();
   lobbyPeer = null;
   if (mate) mate.g.visible = false;
@@ -1162,6 +1164,7 @@ function hud() {
   $('scope').title = ['Iron', 'Red dot', '4x', '8x'][me.zoom];
   $('gear2').textContent = '';
   $('lowhp').classList.toggle('on', me.alive && me.hp > 0 && me.hp < 30 && state === 'play');
+  $('shopbtn').hidden = !(state === 'buy' && $('buy').hidden);
   $('trayb').classList.toggle('alert', uavReady || strikeReady);
   $('joyhint').hidden = state === 'plane';
   $('hookn').textContent = hookCd > 0 ? Math.ceil(hookCd) : '';
@@ -1320,8 +1323,9 @@ $('avatar').onclick = () => {
 };
 $('close').onclick = () => { $('profile').hidden = true; };
 for (const [tab, panel] of [['tabVault', 'vault'], ['tabWeapon', 'weapons']]) $(tab).onclick = () => {
-  $('vault').hidden = panel !== 'vault';
-  $('weapons').hidden = panel !== 'weapons';
+  const open = !$(panel).hidden;
+  $('vault').hidden = panel !== 'vault' || open;
+  $('weapons').hidden = panel !== 'weapons' || open;
 };
 document.querySelectorAll('[data-gun]').forEach(b => { b.onclick = () => equip(me, b.dataset.gun); });
 const helmets = [0xffc43d, 0xeeeeee, 0x7b1fa2, 0x3c4434];
@@ -2667,6 +2671,39 @@ $('spk').onclick = () => {
   $('spk').classList.toggle('on', !voice.muted);
 };
 startLobbyPeer();
+
+/* ---------- Modals: close buttons, scrim, scrolling ---------- */
+const modals = ['pack', 'settings', 'profile', 'friends', 'luck', 'missions', 'board', 'daily'].map($);
+function closeAll() {
+  modals.forEach(m => { m.hidden = true; });
+}
+function addClose(el, fn) {
+  const x = document.createElement('button');
+  x.className = 'x';
+  x.textContent = '✕';
+  x.setAttribute('aria-label', 'Close');
+  x.onclick = fn;
+  el.prepend(x);
+}
+modals.forEach(m => {
+  m.classList.add('scroll');
+  addClose(m, () => { m.hidden = true; });
+  new MutationObserver(() => { $('scrim').hidden = modals.every(q => q.hidden); }).observe(m, { attributes: true, attributeFilter: ['hidden'] });
+});
+$('scrim').onclick = closeAll;
+addEventListener('keydown', e => { if (e.key === 'Escape') closeAll(); });
+for (const id of ['vault', 'weapons']) addClose($(id), () => { $(id).hidden = true; });
+addClose($('buy'), () => { $('buy').hidden = true; });
+$('shopbtn').onclick = () => { $('buy').hidden = false; };
+function exitEdit() {
+  layout = Object.assign({ size: 1, op: 1, pos: {} }, JSON.parse(localStorage.getItem('bi-hud') || '{}'));
+  applyHud();
+  editing = false;
+  document.body.classList.remove('editing');
+  $('hudbar').hidden = true;
+  if (state === 'lobby') $('hud').hidden = true;
+}
+addClose($('hudbar'), exitEdit);
 
 /* ---------- Clash Squad and 1v1 ---------- */
 let mode = 'br', score = [0, 0], cash = 0, side = 0, conn = null, peer = null, sync = 0;
