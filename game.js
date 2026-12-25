@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const rand = (a, b) => a + Math.random() * (b - a);
-const cfg = Object.assign({ q: 'SMOOTH', fps: 60, show: false, sens: 1, scope: 1, sniper: 1, sfx: 1, music: 0.5 }, JSON.parse(localStorage.getItem('bi-cfg') || '{}'));
+const cfg = Object.assign({ lite: navigator.deviceMemory <= 2, q: 'SMOOTH', fps: 60, show: false, sens: 1, scope: 1, sniper: 1, sfx: 1, music: 0.5 }, JSON.parse(localStorage.getItem('bi-cfg') || '{}'));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /* ---------- Audio ---------- */
@@ -495,7 +495,7 @@ function animate(s, moving, dt, crouched) {
     s.body.position.y = Math.abs(Math.sin(s.idle * 8)) * 0.25;
   }
   s.g.position.set(s.x, s.y, s.z);
-  s.blob.visible = cfg.q === 'SMOOTH' && !s.chute.visible;
+  s.blob.visible = smooth() && !s.chute.visible;
   s.g.rotation.y = s.yaw;
 }
 
@@ -906,6 +906,16 @@ document.addEventListener('touchmove', e => { if (e.target.type !== 'range' && !
 document.addEventListener('contextmenu', e => e.preventDefault());
 $('again').onclick = () => location.reload();
 function sound() { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); }
+const portrait = matchMedia('(orientation:portrait) and (pointer:coarse)');
+async function goLandscape() {
+  if (!matchMedia('(pointer:coarse)').matches) return;
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    await screen.orientation.lock('landscape');
+  } catch (e) { /* unsupported: the rotate overlay covers it */ }
+}
+addEventListener('pointerup', goLandscape, { once: true, capture: true });
+$('start').addEventListener('click', goLandscape);
 function enter() {
   sound();
   closeAll();
@@ -1073,7 +1083,7 @@ function updateBot(b, dt) {
   if (mode === 'br') {
     const d = Math.hypot(b.x - me.x, b.z - me.z);
     b.g.visible = d < 130;
-    b.body.visible = d < (cfg.q === 'SMOOTH' ? 28 : 55) / (1 + detail * 0.3);
+    b.body.visible = d < (smooth() ? 28 : 55) / (1 + detail * 0.3);
     b.lod.visible = !b.body.visible;
   }
   let target = null, best = b.weapon === 'sg' ? 16 : 32;
@@ -1108,8 +1118,8 @@ function updateBot(b, dt) {
     if (!b.weapon) {
       if (best < 2) hurt(target, 8, b);
     } else {
-      const from = new THREE.Vector3(b.x, 1.4, b.z), end = new THREE.Vector3(target.x, target.y + (target.prone ? 0.35 : 1.2), target.z);
-      ray.set(from, end.clone().sub(from).normalize());
+      const from = _from.set(b.x, 1.4, b.z), end = _end.set(target.x, target.y + (target.prone ? 0.35 : 1.2), target.z);
+      ray.set(from, _aim.copy(end).sub(from).normalize());
       ray.near = 0;
       ray.far = from.distanceTo(end);
       if (!ray.intersectObjects(solids).length) {
@@ -1210,10 +1220,11 @@ function hud() {
 
 /* ---------- Main loop ---------- */
 let boom = 6, farCur = 200, fogMul = 1, detail = 0, due = 0, frames = 0, since = 0, hudTick = 0;
+const _from = new THREE.Vector3(), _end = new THREE.Vector3(), _aim = new THREE.Vector3();
 const _head = new THREE.Vector3(), _to = new THREE.Vector3();
 function think(b, dt) {
   b.acc = (b.acc || 0) + dt;
-  if (!b.remote && b.acc < 1 / 16 && Math.hypot(b.x - me.x, b.z - me.z) > 30) return;
+  if (!b.remote && b.acc < 1 / (cfg.lite ? 10 : 15) && Math.hypot(b.x - me.x, b.z - me.z) > 30) return;
   updateBot(b, b.acc);
   b.acc = 0;
 }
@@ -1242,7 +1253,7 @@ function frame() {
     }
     camera.position.set(-300, 1.9, 4.6);
     camera.lookAt(-300, 1.2, 0);
-  } else if (state !== 'end' && ($('settings').hidden || conn)) {
+  } else if (state !== 'end' && (($('settings').hidden && !portrait.matches) || conn)) {
     me.cool -= dt;
     const w = slots[slot];
     if (reloading > 0 && (reloading -= dt) <= 0 && w) {
@@ -1361,7 +1372,7 @@ Object.assign(zoneWall.material, { map: stripes, opacity: 0.45, blending: THREE.
 const particles = [], spare = [], fxMats = {};
 function burst(at, color, count, size = 0.05, gravity = 12, speed = 3) {
   const m = fxMats[color] || (fxMats[color] = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false }));
-  const limit = (cfg.q === 'SMOOTH' ? 35 : 100) >> detail;
+  const limit = (cfg.lite ? 18 : smooth() ? 35 : 100) >> detail;
   for (let i = 0; i < count && particles.length < limit; i++) {
     const q = spare.pop() || { p: new THREE.Mesh(sphere, m), v: new THREE.Vector3() };
     if (!q.p.parent) scene.add(q.p);
@@ -1375,7 +1386,7 @@ function burst(at, color, count, size = 0.05, gravity = 12, speed = 3) {
     particles.push(q);
   }
 }
-let elapsed = 0, smoke = 0;
+let elapsed = 0, smoke = 0, sweep = 0;
 function effects(dt) {
   elapsed += dt;
   weatherTick(dt);
@@ -1389,6 +1400,7 @@ function effects(dt) {
   flash.intensity = Math.max(0, flash.intensity - 600 * dt);
   if ((smoke -= dt) <= 0) {
     smoke = 0.2;
+    if (!(++sweep % 10)) lightMats();
     for (const l of loot) l.g.visible = l.air || Math.hypot(l.g.position.x - camera.position.x, l.g.position.z - camera.position.z) < 45;
     for (const l of loot) if (l.air) burst(l.g.position, 0xe0533d, 1, 0.45, -1.5, 0.6);
   }
@@ -1400,12 +1412,34 @@ function effects(dt) {
   }
   for (const t of tracers) if ((t.life -= dt) <= 0) t.line.visible = t.muzzle.visible = false;
 }
+const lambert = new Map(), carBlobs = [];
+let baked = false;
+const smooth = () => cfg.lite || cfg.q === 'SMOOTH';
+function cheapen(m) {
+  const a = m.material, std = m.userData.std;
+  if (smooth() && a && a.isMeshStandardMaterial) {
+    let l = lambert.get(a);
+    if (!l) {
+      l = new THREE.MeshLambertMaterial({ map: a.map, transparent: a.transparent, opacity: a.opacity, side: a.side, vertexColors: a.vertexColors, depthWrite: a.depthWrite, emissiveIntensity: a.emissiveIntensity });
+      l.color = a.color;
+      l.emissive = a.emissive;
+      lambert.set(a, l);
+    }
+    m.userData.std = a;
+    m.material = l;
+  } else if (!smooth() && std && a === lambert.get(std)) m.material = std;
+}
+const lightMats = () => { if (baked) scene.traverse(cheapen); };
 // shadow size, view distance (sharpness is the same on every preset)
 const presets = { SMOOTH: [0, 200], STANDARD: [1024, 300], ULTRA: [2048, 600] };
 function applySettings() {
-  const [shadow, far] = presets[cfg.q] || presets.SMOOTH;
-  renderer.setPixelRatio(Math.max(1, Math.min(devicePixelRatio, 1.5)));
+  const [shadow, range] = smooth() ? presets.SMOOTH : presets[cfg.q];
+  const far = cfg.lite ? 160 : range;
+  renderer.setPixelRatio(Math.max(1, Math.min(devicePixelRatio, smooth() ? 1 : 1.5)));
+  renderer.shadowMap.enabled = !smooth();
   resize();
+  carBlobs.forEach(b => { b.visible = smooth(); });
+  lightMats();
   sun.castShadow = shadow > 0 && detail < 2;
   if (shadow && sun.shadow.mapSize.x !== shadow) {
     sun.shadow.mapSize.set(shadow, shadow);
@@ -1418,7 +1452,7 @@ function applySettings() {
   scene.fog.near = far * 0.3 * fogMul;
   scene.fog.far = far * 0.95 * fogMul;
   sky.scale.setScalar(Math.min(1, far * 0.9 / 500));
-  tufts.count = (cfg.q === 'SMOOTH' ? 500 : 3000) >> detail;
+  tufts.count = (cfg.lite ? 150 : smooth() ? 500 : 3000) >> detail;
   $('fps').hidden = !cfg.show;
   localStorage.setItem('bi-cfg', JSON.stringify(cfg));
 }
@@ -2867,5 +2901,14 @@ $('start').onclick = () => {
 };
 bake(world.flatMap(o => o.isGroup ? o.children.slice() : o).filter(o => o.isMesh && !o.isInstancedMesh), scene, true);
 canopies.length = 0;
-cars.forEach(c => bake(c.g.children.slice(), c.g));
+cars.forEach(c => {
+  bake(c.g.children.slice(), c.g);
+  const b = new THREE.Mesh(blobGeo, blobMat);
+  b.scale.set(2.4, 1, 3.6);
+  b.position.y = 0.05;
+  c.g.add(b);
+  carBlobs.push(b);
+});
+baked = true;
+applySettings();
 frame();

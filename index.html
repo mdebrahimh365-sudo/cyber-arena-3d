@@ -4,9 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Dhaka Clash 3D</title>
+<meta name="screen-orientation" content="landscape">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="rotate"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M3 9a9 9 0 0 1 2-4M3 4v5h4M21 15a9 9 0 0 1-2 4M21 20v-5h-4"/></svg><b>Rotate your phone to Landscape</b></div>
 <div id="touch"></div>
 <div id="lobby">
 <div id="card"><button id="avatar" aria-label="Profile">FR</button><div><input id="name" maxlength="12" aria-label="Player name"><br><span id="lvl"></span> <span id="uid"></span> <button id="copy">Copy UID</button><br><select id="district" aria-label="Home district"></select></div><div class="wallet"><b>Gold <span id="gold"></span></b><b>Diamonds <span id="gems"></span></b><b id="rank"></b></div></div>
@@ -48,7 +53,7 @@
 <div id="fps" hidden></div>
 <div id="settings" hidden>
 <nav><button data-tab="tg">Graphics</button><button data-tab="ts">Sensitivity</button><button data-tab="ta">Audio</button><button data-tab="tc">Controls</button><button id="leave">Leave</button><button id="done">Close</button></nav>
-<div class="tab" id="tg"><label>Quality<select data-k="q"><option>SMOOTH</option><option>STANDARD</option><option>ULTRA</option></select></label><label>Frame rate<select data-k="fps"><option value="30">NORMAL (30 FPS)</option><option value="60">HIGH (60 FPS)</option></select></label><label>FPS counter<input type="checkbox" data-k="show"></label></div>
+<div class="tab" id="tg"><label>Quality<select data-k="q"><option>SMOOTH</option><option>STANDARD</option><option>ULTRA</option></select></label><label>Frame rate<select data-k="fps"><option value="30">NORMAL (30 FPS)</option><option value="60">HIGH (60 FPS)</option></select></label><label>LOW-END 1GB RAM MODE<input type="checkbox" data-k="lite"></label><label>FPS counter<input type="checkbox" data-k="show"></label></div>
 <div class="tab" id="ts" hidden><label>Camera<input type="range" data-k="sens" min="0.3" max="2.5" step="0.1"></label><label>Red dot / scope<input type="range" data-k="scope" min="0.3" max="2.5" step="0.1"></label><label>Sniper scope<input type="range" data-k="sniper" min="0.3" max="2.5" step="0.1"></label></div>
 <div class="tab" id="tc" hidden><button id="customhud">CUSTOM HUD</button></div>
 <div class="tab" id="ta" hidden><label>Sound effects<input type="range" data-k="sfx" min="0" max="1" step="0.1"></label><label>Lobby music<input type="range" data-k="music" min="0" max="1" step="0.1"></label></div>
