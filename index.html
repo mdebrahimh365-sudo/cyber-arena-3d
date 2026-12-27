@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Dhaka Clash 3D</title>
 <meta name="screen-orientation" content="landscape">
+<meta name="x5-orientation" content="landscape">
+<meta name="full-screen" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0a1020">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="rotate"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M3 9a9 9 0 0 1 2-4M3 4v5h4M21 15a9 9 0 0 1-2 4M21 20v-5h-4"/></svg><b>Rotate your phone to Landscape</b></div>
 <div id="touch"></div>
 <div id="lobby">
 <div id="card"><button id="avatar" aria-label="Profile">FR</button><div><input id="name" maxlength="12" aria-label="Player name"><br><span id="lvl"></span> <span id="uid"></span> <button id="copy">Copy UID</button><br><select id="district" aria-label="Home district"></select></div><div class="wallet"><b>Gold <span id="gold"></span></b><b>Diamonds <span id="gems"></span></b><b id="rank"></b></div></div>
@@ -53,11 +54,13 @@
 <div id="fps" hidden></div>
 <div id="settings" hidden>
 <nav><button data-tab="tg">Graphics</button><button data-tab="ts">Sensitivity</button><button data-tab="ta">Audio</button><button data-tab="tc">Controls</button><button id="leave">Leave</button><button id="done">Close</button></nav>
-<div class="tab" id="tg"><label>Quality<select data-k="q"><option>SMOOTH</option><option>STANDARD</option><option>ULTRA</option></select></label><label>Frame rate<select data-k="fps"><option value="30">NORMAL (30 FPS)</option><option value="60">HIGH (60 FPS)</option></select></label><label>LOW-END 1GB RAM MODE<input type="checkbox" data-k="lite"></label><label>FPS counter<input type="checkbox" data-k="show"></label></div>
+<div class="tab" id="tg"><label>Quality<select data-k="q"><option>SMOOTH</option><option>STANDARD</option><option>ULTRA</option></select></label><label>Frame rate<select data-k="fps"><option value="30">NORMAL (30 FPS)</option><option value="60">HIGH (60 FPS)</option></select></label><label>Weather<select data-k="weather"><option value="random">Random</option><option value="noon">Sunny Noon</option><option value="sunset">Golden Sunset</option><option value="rain">Rainy Night</option><option value="mist">Misty Morning</option></select></label><label>FPS counter<input type="checkbox" data-k="show"></label><label>LOW-END 1GB RAM MODE<input type="checkbox" data-k="low" id="lowtoggle"></label></div>
 <div class="tab" id="ts" hidden><label>Camera<input type="range" data-k="sens" min="0.3" max="2.5" step="0.1"></label><label>Red dot / scope<input type="range" data-k="scope" min="0.3" max="2.5" step="0.1"></label><label>Sniper scope<input type="range" data-k="sniper" min="0.3" max="2.5" step="0.1"></label></div>
 <div class="tab" id="tc" hidden><button id="customhud">CUSTOM HUD</button></div>
 <div class="tab" id="ta" hidden><label>Sound effects<input type="range" data-k="sfx" min="0" max="1" step="0.1"></label><label>Lobby music<input type="range" data-k="music" min="0" max="1" step="0.1"></label></div>
 </div>
+<div id="splash"><h1>ঢাকা ক্ল্যাশ 3D</h1><button id="play">▶ PLAY</button><p>Tap to start in fullscreen landscape</p></div>
+<div id="rotate"><div class="phone"></div><p>Rotate your phone to Landscape</p></div>
 <div id="scrim" hidden></div>
 <div id="end" hidden><canvas id="fx"></canvas><h1 id="result"></h1><h2 id="sub"></h2><p id="summary"></p><p id="endrank"></p><button id="share" hidden>📸 Share Booyah</button><button id="again">Play again</button></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
