@@ -58,12 +58,12 @@ renderer.setPixelRatio(Math.max(1, Math.min(devicePixelRatio, 1.5)));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.0;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x8ecbff);
-scene.fog = new THREE.FogExp2(0xcfdbe6, 0.006);
+scene.fog = new THREE.FogExp2(0x9fc2e4, 0.004);
 const camera = new THREE.PerspectiveCamera(65, 1, 0.2, 600);
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
@@ -72,7 +72,7 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
-const hemi = new THREE.HemisphereLight(0xbfdcff, 0x6b5a3a, 0.7);
+const hemi = new THREE.HemisphereLight(0xbfdcff, 0x6b5a3a, 0.55);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffd59a, 2.6);
 sun.castShadow = true;
@@ -96,7 +96,7 @@ function canvasTex(size, base, draw, repeat = 1, color = true) {
   if (color) t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(repeat, repeat);
-  t.anisotropy = cfg.low ? 1 : renderer.capabilities.getMaxAnisotropy();
+  t.anisotropy = cfg.low ? 4 : renderer.capabilities.getMaxAnisotropy();
   return t;
 }
 function speckle(x, size, n, colors, w = 3, h = 3) {
@@ -1134,6 +1134,9 @@ function startBR() {
 function boardPlane() {
   state = 'plane';
   timer = 0;
+  red = null, redCount = 0, redNext = rand(75, 110);
+  yaw = Math.PI / 2 + 0.45, pitch = 0.36;
+  fadeIn(0.9);
   plane.visible = true;
   me.g.visible = me.landed = false;
   bots.forEach(b => {
@@ -1175,6 +1178,7 @@ function boardPlane() {
   $('joy').style.display = 'none';
 }
 function jumpOut() {
+  if (state === 'plane') fadeIn(0.45);
   state = 'drop';
   me.x = plane.position.x;
   me.z = 0;
@@ -1410,7 +1414,14 @@ const shotDir = new THREE.Vector3();
 /* ---------- Spatial combat audio: distance volume, stereo pan, muffling ---------- */
 function spatial(x, z) {
   const dx = x - me.x, dz = z - me.z, d = Math.hypot(dx, dz);
-  return { d, gain: d > 160 ? 0 : Math.min(1, 14 / (d + 6)) ** 1.6, pan: clamp((-dx * Math.cos(yaw) + dz * Math.sin(yaw)) / (d + 1), -1, 1) * 0.9, cutoff: Math.max(700, 7000 - d * 70) };
+  return { d, gain: Math.min(1, 14 / (d + 6)) ** 1.6 * clamp((75 - d) / 40, 0, 1), pan: clamp((-dx * Math.cos(yaw) + dz * Math.sin(yaw)) / (d + 1), -1, 1) * 0.9, cutoff: Math.max(700, 7000 - d * 70) };
+}
+function boomAt(x, z) {
+  const sp = spatial(x, z);
+  if (sp.d >= 60) return;
+  sp.gain = (1 - sp.d / 60) ** 1.5;
+  toneAt(sp, 110, 28, 0.6, 'sawtooth', 0.28);
+  noiseAt(sp, 0.45, 0.22, 900);
 }
 function route(sp) {
   const f = ac.createBiquadFilter(), p = ac.createStereoPanner ? ac.createStereoPanner() : null;
@@ -1726,12 +1737,12 @@ function frame() {
     if (state === 'play' && mode === 'br') updateMatch(dt);
     if (state === 'play' && firing && !car) shoot();
     const flying = state === 'plane', p = flying ? plane.position : me.g.position;
-    const dist = flying ? 34 : car ? 9 : scoped ? 2.2 : 5.5, side = flying ? 0 : 0.9;
+    const dist = flying ? 26 : car ? 9 : scoped ? 2.2 : 5.5, side = flying ? 0 : 0.9;
     dir.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     camera.position.copy(p).addScaledVector(dir, -dist);
     camera.position.x -= Math.cos(yaw) * (side + (flying ? 0 : lean * 1.1));
     camera.position.z += Math.sin(yaw) * (side + (flying ? 0 : lean * 1.1));
-    camera.position.y += flying ? 0 : me.prone ? 0.8 : slide.t > 0 ? 1.1 : crouch ? 1.6 : 2.1;
+    camera.position.y += flying ? 6 : me.prone ? 0.8 : slide.t > 0 ? 1.1 : crouch ? 1.6 : 2.1;
     camera.position.y = Math.max(0.4, camera.position.y);
     if (!flying) {
       const head = _head.set(p.x - Math.cos(yaw) * lean * 0.7, p.y + (me.prone ? 0.8 : 1.7), p.z + Math.sin(yaw) * lean * 0.7), to = _to.copy(camera.position).sub(head), len = to.length();
@@ -1879,7 +1890,7 @@ function applySettings() {
   camera.far = far * [1, 0.8, 0.65, 0.5][detail] * (cfg.low ? 0.85 : 1);
   camera.updateProjectionMatrix();
   farCur = far * [1, 0.8, 0.65, 0.5][detail] * (cfg.low ? 0.85 : 1);
-  scene.fog.density = 1.7 / (far * 0.95 * fogMul);
+  scene.fog.density = 0.9 / (far * 0.95 * fogMul);
   sky.scale.setScalar(Math.min(1, far * 0.9 / 500));
   tufts.count = (cfg.low ? 150 : cfg.q === 'SMOOTH' ? 500 : 3000) >> detail;
   $('fps').hidden = !cfg.show;
@@ -2051,7 +2062,7 @@ function throwables(dt) {
     if (n.kind === 'smoke') clouds.push({ p: p.clone(), life: 10 });
     else {
       burst(p, 0xff8a00, 30, 0.35, 4, 9);
-      beep(140, 30, 0.6, 'sawtooth', 0.3);
+      boomAt(p.x, p.z);
       if (n.mine) for (const s of bots.concat(me)) {
         const d = p.distanceTo(s.g.position);
         if (d < 7 && (s === me || (s.team !== me.team && s.landed))) hurt(s, 130 * (1 - d / 7), s === me ? { name: 'Grenade' } : me);
@@ -2107,7 +2118,7 @@ function strikeUpdate(dt) {
     burst(blast, 0x555555, 6, 1.2, -0.3, 3);
     flash.position.set(k.x, 3, k.z);
     flash.intensity = 80;
-    beep(100, 25, 0.8, 'sawtooth', 0.4);
+    boomAt(k.x, k.z);
     for (const b of bots) {
       const d = Math.hypot(b.x - k.x, b.z - k.z);
       if (b.alive && b.landed && b.team !== me.team && d < 12) hurt(b, 40 + 130 * (1 - d / 12), me);
@@ -2259,7 +2270,7 @@ for (const type of ['pointerup', 'pointercancel']) $('revive').addEventListener(
 
 /* ---------- Rank rewards, peek, red zone, attachments, backpack ---------- */
 Object.assign(me, { sil: false, xmag: false });
-let slow = 0, lean = 0, leanTarget = 0, red = null, redNext = 22, shake = 0, pickBlock = 0, heart = 0;
+let slow = 0, lean = 0, leanTarget = 0, red = null, redNext = rand(75, 110), redCount = 0, shake = 0, pickBlock = 0, heart = 0;
 const cap = type => Math.round(guns[type][3] * (me.xmag ? 1.5 : 1));
 function winSlow() {
   if (slow > 0 || state === 'end') return;
@@ -2289,7 +2300,7 @@ const shells = Array.from({ length: 6 }, () => {
 function bomb(x, z) {
   blast.set(x, 0.5, z);
   burst(blast, 0xff8a00, 20, 0.4, 4, 8);
-  beep(110, 28, 0.7, 'sawtooth', 0.35);
+  boomAt(x, z);
   const d = Math.hypot(me.x - x, me.z - z);
   if (d < 40) shake = Math.max(shake, 1 - d / 40);
   for (const s of bots.concat(me)) if (s.alive && s.landed && Math.hypot(s.x - x, s.z - z) < 6) hurt(s, 35, { name: 'Red Zone' });
@@ -2312,21 +2323,22 @@ function extras(dt) {
   }
   if (mode === 'train') trainTick(dt);
   if (mode !== 'br' || state !== 'play') return;
-  if (!red && (redNext -= dt) <= 0) {
+  if (!red && redCount < 2 && zone > 40 && (redNext -= dt) <= 0) {
+    redCount++;
     const a = rand(0, 6.3), r = rand(0, zone * 0.7);
     red = { x: Math.sin(a) * r, z: Math.cos(a) * r, t: 0, acc: 0 };
     feed('Red Zone marked: get out of the red area!');
   }
   if (red) {
     red.t += dt;
-    if (red.t < 6) { if (Math.floor(red.t * 2) !== Math.floor((red.t - dt) * 2)) beep(500 + red.t * 120, 900, 0.3, 'square', 0.08); }
+    if (red.t < 6) { if (Math.floor(red.t) !== Math.floor(red.t - dt) && Math.hypot(me.x - red.x, me.z - red.z) < 60) beep(500 + red.t * 80, 800, 0.2, 'square', 0.04); }
     else if (red.t < 16 && (red.acc += dt) > 0.4) {
       red.acc = 0;
       const s = shells.find(q => !q.m.visible);
       if (s) Object.assign(s, { x: red.x + rand(-22, 22), z: red.z + rand(-22, 22), t: 1 }), s.m.visible = true;
     } else if (red.t >= 16 && !shells.some(q => q.m.visible)) {
       red = null;
-      redNext = 32;
+      redNext = rand(100, 140);
     }
   }
   for (const s of shells) if (s.m.visible) {
@@ -2421,10 +2433,10 @@ let gunMat = mats[0x2a2d33];
 /* ---------- v2: weather, Luck Royale, missions, training, HUD editor, quick chat ---------- */
 const sunOff = new THREE.Vector3(30, 60, 20), skyU = sky.material.uniforms, tmpC = new THREE.Color(), tmpV = new THREE.Vector3();
 const weathers = {
-  noon: { top: 0x1560c8, hor: 0xbfd8ee, sc: 0xfff2d0, dir: [20, 90, 15], light: 0xfff3d6, power: 2.8, hemi: 0xbfdcff, gc: 0x4a5a78, fog: 0xcfdbe6, mul: 1, exp: 1.15, wet: 0, lamp: 0, mist: 0, name: 'Sunny Noon' },
-  sunset: { top: 0x2b3a8a, hor: 0xf4a259, sc: 0xffa040, dir: [90, 22, 30], light: 0xff9a4d, power: 2.2, hemi: 0xffc9a0, gc: 0x4b3a5a, fog: 0xe8b48a, mul: 0.9, exp: 1.25, wet: 0, lamp: 0.6, mist: 0.05, name: 'Golden Sunset' },
-  mist: { top: 0x7f93a6, hor: 0xcfd8de, sc: 0xdde6f0, dir: [30, 40, 20], light: 0xdde6f0, power: 1.4, hemi: 0xdfe8f0, gc: 0x5a6a7a, fog: 0xc9d3da, mul: 0.45, exp: 1.05, wet: 0.15, lamp: 0.3, mist: 0.35, name: 'Misty Morning' },
-  rain: { top: 0x0b1426, hor: 0x2a3a52, sc: 0x9fb4e0, dir: [-20, 50, 10], light: 0x8fa8d8, power: 0.6, hemi: 0x3b4c6b, gc: 0x1a2030, fog: 0x1d2838, mul: 0.55, exp: 0.95, wet: 1, lamp: 1, mist: 0.3, rain: true, name: 'Rainy Night' }
+  noon: { top: 0x1560c8, hor: 0xbfd8ee, sc: 0xfff2d0, dir: [20, 90, 15], light: 0xfff3d6, power: 2.8, hemi: 0xbfdcff, gc: 0x4a5a78, fog: 0x9fc2e4, mul: 1, exp: 1.0, wet: 0, lamp: 0, mist: 0, name: 'Sunny Noon' },
+  sunset: { top: 0x2b3a8a, hor: 0xf4a259, sc: 0xffa040, dir: [90, 22, 30], light: 0xff9a4d, power: 2.2, hemi: 0xffc9a0, gc: 0x4b3a5a, fog: 0xe8b48a, mul: 0.9, exp: 1.1, wet: 0, lamp: 0.6, mist: 0, name: 'Golden Sunset' },
+  mist: { top: 0x7f93a6, hor: 0xcfd8de, sc: 0xdde6f0, dir: [30, 40, 20], light: 0xdde6f0, power: 1.4, hemi: 0xdfe8f0, gc: 0x5a6a7a, fog: 0xa9bccb, mul: 0.85, exp: 1.0, wet: 0.15, lamp: 0.3, mist: 0, name: 'Cloudy Morning' },
+  rain: { top: 0x0b1426, hor: 0x2a3a52, sc: 0x9fb4e0, dir: [-20, 50, 10], light: 0x8fa8d8, power: 0.6, hemi: 0x3b4c6b, gc: 0x1a2030, fog: 0x1d2838, mul: 0.55, exp: 0.95, wet: 1, lamp: 1, mist: 0.12, rain: true, name: 'Rainy Night' }
 };
 let wx = weathers.noon;
 function setWeather(key) {
@@ -2447,7 +2459,7 @@ function weatherTick(dt) {
   renderer.toneMappingExposure += (wx.exp - renderer.toneMappingExposure) * k;
   scene.fog.color.lerp(tmpC.set(wx.fog), k);
   fogMul += (wx.mul - fogMul) * k;
-  scene.fog.density = 1.7 / (farCur * 0.95 * fogMul);
+  scene.fog.density = 0.9 / (farCur * 0.95 * fogMul);
   skyFx(k, dt);
 }
 
@@ -3878,7 +3890,7 @@ function updateFlight() {
     return;
   }
   flight.craft.position.set(x, 52, flight.z);
-  if (flight.engine) flight.engine.gain.gain.value = 0.16 * cfg.sfx * clamp(1 - Math.hypot(x - me.x, flight.z - me.z) / 160, 0.05, 1);
+  if (flight.engine) flight.engine.gain.gain.value = 0.16 * cfg.sfx * clamp(1 - Math.hypot(x - me.x, flight.z - me.z) / 90, 0, 1);
   if (!flight.dropped && x >= flight.x) flight.dropped = true, dropCrate(flight.x, flight.z);
 }
 
@@ -4048,7 +4060,7 @@ if (hiGfx) {
   // haze takes the live fog colour, so sunset, noon and rain all change the distance
   scenery.add(new THREE.Mesh(geo, new THREE.ShaderMaterial({ vertexColors: true, side: THREE.DoubleSide, uniforms: { haze: { value: scene.fog.color } },
     vertexShader: 'varying vec3 c;varying float h;void main(){c=color;h=position.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: 'uniform vec3 haze;varying vec3 c;varying float h;void main(){gl_FragColor=vec4(mix(c,haze,clamp(.78-h/55.,.3,.78)),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' })));
+    fragmentShader: 'uniform vec3 haze;varying vec3 c;varying float h;void main(){gl_FragColor=vec4(mix(c,haze,clamp(.6-h/70.,.15,.6)),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' })));
 }
 // layered soft clouds: many camera-facing puffs in one draw call
 const cloudMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { lit: { value: new THREE.Color(0xfff1dc) }, shade: { value: sky.material.uniforms.hor.value } },
@@ -4069,7 +4081,7 @@ const cloudMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false
   scenery.add(clouds3d);
 }
 // golden-hour scattering band on the horizon
-sky.material.fragmentShader = sky.material.fragmentShader.replace('c+=sc*', 'c=mix(c,sc,pow(1.-min(abs(v.y),1.),7.)*(.12+.5*pow(s,3.)));c+=sc*');
+sky.material.fragmentShader = sky.material.fragmentShader.replace('c+=sc*', 'c=mix(c,sc,pow(1.-min(abs(v.y),1.),7.)*(.05+.35*pow(s,3.)));c+=sc*');
 sky.material.needsUpdate = true;
 // animated waves: bend the normal so the sky reflects and glints
 const waterTime = { value: 0 };
@@ -4104,6 +4116,12 @@ function normalTex(draw, repeat, strength) {
   t.repeat.set(repeat, repeat);
   return t;
 }
+const deck = roadMat(2, 4);
+for (const x of [0, -80]) {
+  box(8.4, 0.02, 16, deck, x, 0.18, 75, scene, false);
+  box(0.18, 0.02, 16, 0xf4d35e, x, 0.2, 75, scene, false);
+  for (const k of [-3.9, 3.9]) box(0.16, 0.02, 16, 0xf2f2f2, x + k, 0.2, 75, scene, false);
+}
 if (hiGfx) {
   const cracks = (x, n) => {
     speckle(x, n, 2600, ['#999', '#666'], 2, 2);
@@ -4111,7 +4129,7 @@ if (hiGfx) {
     for (let i = 0; i < 14; i++) { let a = rand(0, n), b = rand(0, n); x.beginPath(); x.moveTo(a, b); for (let j = 0; j < 6; j++) x.lineTo(a += rand(-16, 16), b += rand(-16, 16)); x.stroke(); }
   };
   const asphalt = normalTex(cracks, 3, 2), concrete = normalTex(cracks, 2, 1.2);
-  const damp = canvasTex(256, '#fff', (x, n) => { for (let i = 0; i < 26; i++) { x.fillStyle = '#5558'; x.beginPath(); x.ellipse(rand(0, n), rand(0, n), rand(8, 34), rand(5, 20), rand(0, 3), 0, 7); x.fill(); } }, 2, false);
+  const damp = canvasTex(256, '#fff', (x, n) => { for (let i = 0; i < 26; i++) { x.fillStyle = '#aaa6'; x.beginPath(); x.ellipse(rand(0, n), rand(0, n), rand(8, 34), rand(5, 20), rand(0, 3), 0, 7); x.fill(); } }, 2, false);
   for (const m of roadMats) if (m.isMeshStandardMaterial) m.bumpMap = null, m.normalMap = asphalt, m.roughnessMap = damp, m.needsUpdate = true;
   vcMat.normalMap = concrete;
   vcMat.normalScale.set(0.35, 0.35);
@@ -4185,11 +4203,11 @@ quad.frustumCulled = false;
 quadScene.add(quad);
 const pass = (uniforms, body) => new THREE.ShaderMaterial({ uniforms, depthTest: false, depthWrite: false,
   vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'uniform sampler2D t,b;uniform vec2 d;uniform float speed;varying vec2 v;void main(){' + body + '}' });
-const bright = pass({ t: { value: null }, d: { value: new THREE.Vector2() } }, 'vec3 c=(texture2D(t,v+d).rgb+texture2D(t,v-d).rgb+texture2D(t,v+vec2(d.x,-d.y)).rgb+texture2D(t,v-vec2(d.x,-d.y)).rgb)*.25;gl_FragColor=vec4(c*smoothstep(.72,1.,max(c.r,max(c.g,c.b))),1.);');
+const bright = pass({ t: { value: null }, d: { value: new THREE.Vector2() } }, 'vec3 c=(texture2D(t,v+d).rgb+texture2D(t,v-d).rgb+texture2D(t,v+vec2(d.x,-d.y)).rgb+texture2D(t,v-vec2(d.x,-d.y)).rgb)*.25;gl_FragColor=vec4(c*smoothstep(.82,1.,dot(c,vec3(.299,.587,.114))),1.);');
 const blur = pass({ t: { value: null }, d: { value: new THREE.Vector2() } }, 'vec3 c=texture2D(t,v).rgb*.227;c+=(texture2D(t,v+d*1.385).rgb+texture2D(t,v-d*1.385).rgb)*.316;c+=(texture2D(t,v+d*3.23).rgb+texture2D(t,v-d*3.23).rgb)*.07;gl_FragColor=vec4(c,1.);');
 const grade = pass({ t: { value: null }, b: { value: null }, speed: { value: 0 } }, `vec2 o=v-.5;float e=dot(o,o);vec3 c=texture2D(t,v).rgb;
-  if(speed>.01){for(int i=1;i<5;i++)c+=texture2D(t,v-o*e*speed*.045*float(i)).rgb;c/=5.;}
-  c+=texture2D(b,v).rgb*.75;float l=dot(c,vec3(.299,.587,.114));c=mix(vec3(l),c,1.12);c=(c-.5)*1.05+.5;
+  if(speed>.01){for(int i=1;i<5;i++)c+=texture2D(t,v-o*e*speed*.022*float(i)).rgb;c/=5.;}
+  c+=texture2D(b,v).rgb*.55;float l=dot(c,vec3(.299,.587,.114));c=mix(vec3(l),c,1.18);c=(c-.5)*1.12+.5;
   c*=mix(vec3(.96,.99,1.05),vec3(1.04,1.,.95),l);gl_FragColor=vec4(c*(1.-e*.45),1.);`);
 const bufferSize = new THREE.Vector2(), copyAt = new THREE.Vector2(), lastPos = new THREE.Vector2();
 let frameTex = null, rtA = null, rtB = null, postOk = true, speedFx = 0;
@@ -4232,5 +4250,12 @@ function postFx(dt) {
   draw(grade, null);
 }
 if (!cfg.low) refreshEnv();
+
+/* ---------- Scene transitions ---------- */
+const fader = document.body.appendChild(document.createElement('div'));
+fader.style.cssText = 'position:fixed;inset:0;background:#05070d;opacity:0;pointer-events:none;z-index:4';
+function fadeIn(seconds) {
+  fader.animate([{ opacity: 1 }, { opacity: 0 }], { duration: seconds * 1000, easing: 'ease-in' });
+}
 
 frame();
