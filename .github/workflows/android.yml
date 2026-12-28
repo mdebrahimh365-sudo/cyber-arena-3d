@@ -1,208 +1,185 @@
 name: Build Android APK
 on: [push, workflow_dispatch]
 permissions:
-  contents: read
-
-jobs:
-  apk:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '8.9'
-          cache-provider: basic
-
-      - name: Create the Android WebView wrapper
-        run: |
-          APP=android/app
-          MAIN=$APP/src/main
-          WWW=$MAIN/assets
-          mkdir -p $WWW $MAIN/java/com/cyberarena/dhakaclash $MAIN/res/drawable-nodpi
-
-          # game files come from the repository root (the build stops if one is missing)
-          cp index.html game.js style.css behind.mp3 headshot.mp3 $WWW/
-          cp icon-512.png $MAIN/res/drawable-nodpi/icon.png
-
-          # bundle the libraries so the game starts without internet
-          THREE=https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js
-          PEER=https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js
-          curl -fsSL "$THREE" -o $WWW/three.min.js
-          curl -fsSL "$PEER" -o $WWW/peerjs.min.js
-          sed -i "s#$THREE#three.min.js#; s#$PEER#peerjs.min.js#" $WWW/index.html
-
-          # fixed debug key, so a new APK installs over the old one and keeps saved progress
-          echo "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" | base64 -d > $APP/debug.keystore
-
-          cat > android/settings.gradle <<'EOF'
-          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
-          rootProject.name = 'DhakaClash3D'
-          include ':app'
-          EOF
-
-          echo 'android.useAndroidX=true' > android/gradle.properties
-
-          cat > $APP/build.gradle <<'EOF'
-          plugins { id 'com.android.application' version '8.7.3' }
-          android {
-              namespace 'com.cyberarena.dhakaclash'
-              compileSdk 35
-              defaultConfig {
-                  applicationId 'com.cyberarena.dhakaclash'
-                  minSdk 24
-                  targetSdk 35
-                  versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
-                  versionName '1.0.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '1')
-              }
-              signingConfigs {
-                  debug {
-                      storeFile file('debug.keystore')
-                      storePassword 'android'
-                      keyAlias 'androiddebugkey'
-                      keyPassword 'android'
-                  }
-              }
-          }
-          dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
-          EOF
-
-          cat > $MAIN/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.RECORD_AUDIO" />
-              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-              <uses-feature android:name="android.hardware.microphone" android:required="false" />
-              <application android:label="Dhaka Clash 3D" android:icon="@drawable/icon"
-                  android:hardwareAccelerated="true"
-                  android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
-                  <activity android:name=".MainActivity" android:exported="true"
-                      android:screenOrientation="sensorLandscape"
-                      android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-              </application>
-          </manifest>
-          EOF
-
-          cat > $MAIN/java/com/cyberarena/dhakaclash/MainActivity.java <<'EOF'
-          package com.cyberarena.dhakaclash;
-
-          import android.Manifest;
-          import android.app.Activity;
-          import android.content.pm.PackageManager;
-          import android.os.Bundle;
-          import android.view.View;
-          import android.view.WindowManager;
-          import android.webkit.PermissionRequest;
-          import android.webkit.WebChromeClient;
-          import android.webkit.WebResourceRequest;
-          import android.webkit.WebResourceResponse;
-          import android.webkit.WebSettings;
-          import android.webkit.WebView;
-          import android.webkit.WebViewClient;
-          import androidx.webkit.WebViewAssetLoader;
-          import java.util.Arrays;
-
-          public class MainActivity extends Activity {
-              private static final String HOST = "appassets.androidplatform.net";
-              private static final String[] MIC = { PermissionRequest.RESOURCE_AUDIO_CAPTURE };
-              private WebView web;
-              private PermissionRequest pending;
-
-              @Override
-              protected void onCreate(Bundle state) {
-                  super.onCreate(state);
-                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                  web = new WebView(this);
-                  setContentView(web);
-                  WebSettings settings = web.getSettings();
-                  settings.setJavaScriptEnabled(true);
-                  settings.setDomStorageEnabled(true);
-                  settings.setMediaPlaybackRequiresUserGesture(false);
-
-                  // serve the files over https so fetch(), saving and the microphone work
-                  final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
-                          .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
-                          .build();
-                  web.setWebViewClient(new WebViewClient() {
-                      @Override
-                      public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                          return loader.shouldInterceptRequest(request.getUrl());
-                      }
-                  });
-                  web.setWebChromeClient(new WebChromeClient() {
-                      @Override
-                      public void onPermissionRequest(PermissionRequest request) {
-                          boolean wantsMic = Arrays.asList(request.getResources()).contains(MIC[0]);
-                          if (!wantsMic || !HOST.equals(request.getOrigin().getHost())) {
-                              request.deny();
-                          } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                              request.grant(MIC);
-                          } else {
-                              pending = request;
-                              requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, 1);
-                          }
-                      }
-                  });
-                  web.loadUrl("https://" + HOST + "/assets/index.html");
-              }
-
-              @Override
-              public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
-                  if (pending == null) return;
-                  if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) pending.grant(MIC);
-                  else pending.deny();
-                  pending = null;
-              }
-
-              @Override
-              public void onWindowFocusChanged(boolean focused) {
-                  super.onWindowFocusChanged(focused);
-                  if (focused) getWindow().getDecorView().setSystemUiVisibility(
-                          View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
-                          | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                          | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
-              }
-
-              @Override
-              protected void onPause() {
-                  web.onPause();
-                  web.pauseTimers();
-                  super.onPause();
-              }
-
-              @Override
-              protected void onResume() {
-                  super.onResume();
-                  web.resumeTimers();
-                  web.onResume();
-              }
-
-              // the back button minimises the game, so a match is not closed by accident
-              @Override
-              public void onBackPressed() {
-                  moveTaskToBack(true);
-              }
-          }
-          EOF
-
-      - name: Build debug APK
-        run: |
-          gradle -p android assembleDebug --no-daemon
-          cp android/app/build/outputs/apk/debug/app-debug.apk DhakaClash3D-debug.apk
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: DhakaClash3D-debug-apk
-          path: DhakaClash3D-debug.apk
-          if-no-files-found: error
+contents: read
+​jobs:
+apk:
+runs-on: ubuntu-latest
+steps:
+- uses: actions/checkout@v7
+​- uses: actions/setup-java@v6
+with:
+distribution: temurin
+java-version: 17
+​- uses: gradle/actions/setup-gradle@v6
+with:
+gradle-version: '8.9'
+cache-disabled: true
+​- name: Create the Android WebView wrapper
+run: |
+APP=android/app
+MAIN=$APP/src/main
+WWW=$MAIN/assets
+mkdir -p $WWW MAIN/java/com/cyberarena/dhakaclashMAIN/res/drawable-nodpi
+​# game files come from the repository root (the build stops if one is missing)
+cp index.html game.js style.css behind.mp3 headshot.mp3 $WWW/
+cp icon-512.png $MAIN/res/drawable-nodpi/icon.png
+​# bundle the libraries so the game starts without internet
+THREE=https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js
+PEER=https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js
+curl -fsSL "$THREE" -o $WWW/three.min.js
+curl -fsSL "$PEER" -o $WWW/peerjs.min.js
+sed -i "s#$THREE#three.min.js#; s#$PEER#peerjs.min.js#" $WWW/index.html
+​# fixed debug key, so a new APK installs over the old one and keeps saved progress
+echo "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" | base64 -d > $APP/debug.keystore
+​cat > android/settings.gradle <<'EOF'
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+rootProject.name = 'DhakaClash3D'
+include ':app'
+EOF
+​echo 'android.useAndroidX=true' > android/gradle.properties
+​cat > $APP/build.gradle <<'EOF'
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+namespace 'com.cyberarena.dhakaclash'
+compileSdk 35
+defaultConfig {
+applicationId 'com.cyberarena.dhakaclash'
+minSdk 24
+targetSdk 35
+versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
+versionName '1.0.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+}
+signingConfigs {
+debug {
+storeFile file('debug.keystore')
+storePassword 'android'
+keyAlias 'androiddebugkey'
+keyPassword 'android'
+}
+}
+}
+dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
+EOF
+​cat > $MAIN/AndroidManifest.xml <<'EOF'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<uses-permission android:name="android.permission.INTERNET" />
+<uses-permission android:name="android.permission.RECORD_AUDIO" />
+<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+<uses-feature android:name="android.hardware.microphone" android:required="false" />
+<application android:label="Dhaka Clash 3D" android:icon="@drawable/icon"
+android:hardwareAccelerated="true"
+android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+<activity android:name=".MainActivity" android:exported="true"
+android:screenOrientation="sensorLandscape"
+android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density">
+<intent-filter>
+<action android:name="android.intent.action.MAIN" />
+<category android:name="android.intent.category.LAUNCHER" />
+</intent-filter>
+</activity>
+</application>
+</manifest>
+EOF
+​cat > $MAIN/java/com/cyberarena/dhakaclash/MainActivity.java <<'EOF'
+package com.cyberarena.dhakaclash;
+​import android.Manifest;
+import android.app.Activity;
+import android.content.pm.PackageManager;
+import android.os.Bundle;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import androidx.webkit.WebViewAssetLoader;
+import java.util.Arrays;
+​public class MainActivity extends Activity {
+private static final String HOST = "appassets.androidplatform.net";
+private static final String[] MIC = { PermissionRequest.RESOURCE_AUDIO_CAPTURE };
+private WebView web;
+private PermissionRequest pending;
+​@Override
+protected void onCreate(Bundle state) {
+super.onCreate(state);
+getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+web = new WebView(this);
+setContentView(web);
+WebSettings settings = web.getSettings();
+settings.setJavaScriptEnabled(true);
+settings.setDomStorageEnabled(true);
+settings.setMediaPlaybackRequiresUserGesture(false);
+​// serve the files over https so fetch(), saving and the microphone work
+final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
+.addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+.build();
+web.setWebViewClient(new WebViewClient() {
+@Override
+public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+return loader.shouldInterceptRequest(request.getUrl());
+}
+});
+web.setWebChromeClient(new WebChromeClient() {
+@Override
+public void onPermissionRequest(PermissionRequest request) {
+boolean wantsMic = Arrays.asList(request.getResources()).contains(MIC[0]);
+if (!wantsMic || !HOST.equals(request.getOrigin().getHost())) {
+request.deny();
+} else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+request.grant(MIC);
+} else {
+pending = request;
+requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, 1);
+}
+}
+});
+web.loadUrl("https://" + HOST + "/assets/index.html");
+}
+​@Override
+public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+if (pending == null) return;
+if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) pending.grant(MIC);
+else pending.deny();
+pending = null;
+}
+​@Override
+public void onWindowFocusChanged(boolean focused) {
+super.onWindowFocusChanged(focused);
+if (focused) getWindow().getDecorView().setSystemUiVisibility(
+View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+| View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+| View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+}
+​@Override
+protected void onPause() {
+web.onPause();
+web.pauseTimers();
+super.onPause();
+}
+​@Override
+protected void onResume() {
+super.onResume();
+web.resumeTimers();
+web.onResume();
+}
+​// the back button minimises the game, so a match is not closed by accident
+@Override
+public void onBackPressed() {
+moveTaskToBack(true);
+}
+}
+EOF
+​- name: Build debug APK
+run: |
+gradle -p android assembleDebug --no-daemon
+cp android/app/build/outputs/apk/debug/app-debug.apk DhakaClash3D-debug.apk
+​- uses: actions/upload-artifact@v7
+with:
+name: DhakaClash3D-debug-apk
+path: DhakaClash3D-debug.apk
+if-no-files-found: error
