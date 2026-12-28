@@ -53,7 +53,7 @@ function beep(from, to, dur, type = 'sawtooth', vol = 0.1, level = cfg.sfx) {
 }
 
 /* ---------- Scene ---------- */
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, stencil: false, precision: cfg.low ? 'mediump' : 'highp', powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.max(1, Math.min(devicePixelRatio, 1.5)));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1404,6 +1404,76 @@ function brain(b) {
   if (b.hitBy && elapsed - b.hitAt < 3) b.goal = { x: b.hitBy.x, z: b.hitBy.z };
   goTo(b, b.goal);
 }
+const shotDir = new THREE.Vector3();
+/* ---------- Spatial combat audio: distance volume, stereo pan, muffling ---------- */
+function spatial(x, z) {
+  const dx = x - me.x, dz = z - me.z, d = Math.hypot(dx, dz);
+  return { d, gain: d > 160 ? 0 : Math.min(1, 14 / (d + 6)) ** 1.6, pan: clamp((-dx * Math.cos(yaw) + dz * Math.sin(yaw)) / (d + 1), -1, 1) * 0.9, cutoff: Math.max(700, 7000 - d * 70) };
+}
+function route(sp) {
+  const f = ac.createBiquadFilter(), p = ac.createStereoPanner ? ac.createStereoPanner() : null;
+  f.type = 'lowpass';
+  f.frequency.value = sp.cutoff;
+  if (p) {
+    p.pan.value = sp.pan;
+    f.connect(p);
+    p.connect(bus());
+  } else f.connect(bus());
+  return f;
+}
+function toneAt(sp, from, to, dur, type, vol) {
+  if (!ac || muted || !+cfg.sfx || sp.gain < 0.02) return;
+  const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+  o.type = type;
+  o.frequency.setValueAtTime(from, t);
+  o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(vol * sp.gain * cfg.sfx, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g);
+  g.connect(route(sp));
+  o.start();
+  o.stop(t + dur);
+}
+function noiseAt(sp, dur, vol, freq) {
+  if (!ac || muted || !+cfg.sfx || sp.gain < 0.02) return;
+  if (!noiseBuf) {
+    noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), t = ac.currentTime;
+  src.buffer = noiseBuf;
+  f.type = 'lowpass';
+  f.frequency.value = Math.min(freq, sp.cutoff);
+  g.gain.setValueAtTime(vol * sp.gain * cfg.sfx, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  src.connect(f);
+  f.connect(g);
+  g.connect(route(sp));
+  src.start();
+  src.stop(t + dur);
+}
+function enemyShot(src, type) {
+  const sp = spatial(src.x, src.z), p = gunProfiles[type] || gunProfiles.ak;
+  toneAt(sp, p[0], p[1], p[2], p[3], p[4] * 1.2);
+  noiseAt(sp, p[5], 0.3, p[6]);
+}
+function whiz(from, end, shooter) {
+  const ex = end.x - from.x, ey = end.y - from.y, ez = end.z - from.z, len2 = ex * ex + ey * ey + ez * ez || 1;
+  const t = clamp(((me.x - from.x) * ex + (me.y + 1.3 - from.y) * ey + (me.z - from.z) * ez) / len2, 0, 1);
+  const px = from.x + ex * t, py = from.y + ey * t, pz = from.z + ez * t, d = Math.hypot(px - me.x, py - me.y - 1.3, pz - me.z);
+  if (d < 3 && Math.hypot(shooter.x - me.x, shooter.z - me.z) > 5) toneAt(spatial(px, pz), 2900, 1300, 0.1, 'sine', 0.12 * (1 - d / 3) + 0.03);
+}
+function impactAt(point) {
+  const sp = spatial(point.x, point.z);
+  toneAt(sp, 1900, 650, 0.07, 'square', 0.1);
+  noiseAt(sp, 0.06, 0.2, 3500);
+  burst(point, 0xffc14d, 4, 0.04, 14, 4);
+}
+function stepAt(b) {
+  const sp = spatial(b.x, b.z);
+  if (sp.d < 32) noiseAt(sp, 0.07, 0.35, 500);
+}
 function botFire(b, t) {
   const [, aim, len, pause, , scale] = lvl(), d = gap(b, t), type = b.weapon;
   if (!type) {
@@ -1419,9 +1489,19 @@ function botFire(b, t) {
   const from = new THREE.Vector3(b.x, b.y + (b.crouch ? 1.05 : 1.4), b.z), end = new THREE.Vector3(t.x, t.y + (t.prone ? 0.35 : 1.2), t.z);
   if (!hit) end.x += rand(0.5, 1.4) * flip(), end.y += rand(-0.6, 0.8), end.z += rand(0.5, 1.4) * flip();
   const far = gap(b, me) > 45;
+  let blocked = null;
+  if (shields.length) {
+    ray.set(from, shotDir.copy(end).sub(from).normalize());
+    ray.near = 0;
+    ray.far = from.distanceTo(end);
+    blocked = ray.intersectObjects(shields.map(q => q.m))[0];
+    if (blocked) end.copy(blocked.point);
+  }
   tracer(from, end, far);
   b.recoil = 0.14;
-  if (gap(b, me) < 22) beep(500, 70, 0.08, 'sawtooth', 0.04);
+  enemyShot(b, type);
+  if (blocked) return impactAt(end);
+  whiz(from, end, b);
   if (!hit) return;
   b.used = guns[type][0];
   hurt(t, (type === 'sg' ? 70 : type === 'awm' ? 110 : guns[type][1]) * scale * (far && t !== me ? 0.6 : 1), b);
@@ -1581,16 +1661,21 @@ const _head = new THREE.Vector3(), _to = new THREE.Vector3();
 function think(b, dt) {
   b.acc = (b.acc || 0) + dt;
   if (!b.remote && b.acc < (cfg.low ? 1 / 12 : 1 / 16) && Math.hypot(b.x - me.x, b.z - me.z) > 30) return;
+  const lx = b.x, lz = b.z;
   updateBot(b, b.acc);
+  if (b.alive && b.y < 0.3 && Math.hypot(b.x - lx, b.z - lz) > 0.02 && (b.stepT = (b.stepT || 0) - b.acc) <= 0) {
+    b.stepT = 0.34;
+    stepAt(b);
+  }
   b.acc = 0;
 }
 const time = new THREE.Clock(), look = new THREE.Vector3();
 function frame() {
   requestAnimationFrame(frame);
-  if (innerHeight > innerWidth) return;
+  if (innerHeight > innerWidth || document.hidden) return;
   const now = performance.now();
   if (now < due - 6) return;
-  due = Math.max(due + 1000 / cfg.fps, now);
+  due = Math.max(due + 1000 / (state === 'lobby' ? Math.min(cfg.fps, 30) : cfg.fps), now);
   frames++;
   if (now - since > 500) {
     const rate = Math.round(frames * 1000 / (now - since));
@@ -3441,8 +3526,12 @@ function wire(c, team) {
       Object.assign(r, { x: m.x, z: m.z, y: m.y, yaw: m.a, crouch: m.c, prone: m.pr });
       if (r.alive) r.g.visible = !m.k;
       equip(r, m.g);
+      r.weapon = m.g;
     } else if (m.t === 'h') hurt(me, m.d, r);
-    else if (m.t === 'f') tracer(new THREE.Vector3(...m.a), new THREE.Vector3(...m.b));
+    else if (m.t === 'f') {
+      tracer(new THREE.Vector3(...m.a), new THREE.Vector3(...m.b));
+      enemyShot({ x: m.a[0], z: m.a[2] }, r.weapon || 'ak');
+    }
     else if (m.t === 'w') wall(m.x, m.z, m.a);
     else if (m.t === 'n') launch(m.k, m.p, m.v, false);
     else if (m.t === 'c') say(m.i, false);

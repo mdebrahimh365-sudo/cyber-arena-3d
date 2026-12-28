@@ -6,21 +6,21 @@ canvas{display:block}
 button,input{font:700 12px system-ui,sans-serif;color:#fff;background:#10161daa;border:1px solid #fff7;border-radius:6px;padding:7px;touch-action:none}
 input{user-select:text;-webkit-user-select:text;width:120px}
 #lobby>*,#hud>*,#combat>*{position:fixed;z-index:2}
-#card{left:max(8px,env(safe-area-inset-left));top:8px;display:flex;gap:8px;align-items:center;font-size:12px;background:#000a;padding:6px;border-left:4px solid #ffc43d}
+#card{left:calc(8px + var(--sal));top:8px;display:flex;gap:8px;align-items:center;font-size:12px;background:#000a;padding:6px;border-left:4px solid #ffc43d}
 #avatar{width:48px;height:48px;background:#c62828;font-size:18px}
-#tabs{left:max(8px,env(safe-area-inset-left));bottom:10px}
+#tabs{left:calc(8px + var(--sal));bottom:10px}
 #vault,#weapons{margin-bottom:8px;display:flex;gap:6px}
 #skins{display:flex;gap:6px}
 #skins button{width:32px;height:32px}
 #skins .on,#slots .on,.round.on{border:3px solid #ffc43d}
-#start{right:max(16px,env(safe-area-inset-right));bottom:14px;font-size:28px;font-style:italic;padding:14px 46px;background:#ffc400;color:#211800;text-shadow:none;box-shadow:0 0 26px #ffc400}
+#start{right:calc(16px + var(--sar));bottom:14px;font-size:28px;font-style:italic;padding:14px 46px;background:#ffc400;color:#211800;text-shadow:none;box-shadow:0 0 26px #ffc400}
 #lobby #profile{z-index:3;inset:0;margin:auto;width:260px;height:240px;background:#111a24f5;border:2px solid #ffc43d;padding:16px;text-align:center}
 #stat{white-space:pre-line;line-height:1.7;margin-bottom:8px}
 #top{top:64px;left:0;right:0;text-align:center;font-weight:700;pointer-events:none}
-#map{left:max(8px,env(safe-area-inset-left));top:8px;background:#1769aa;border:2px solid #fff8}
-#count{left:max(8px,env(safe-area-inset-left));top:122px;font-size:12px;font-weight:700}
+#map{left:calc(8px + var(--sal));top:8px;background:#1769aa;border:2px solid #fff8}
+#count{left:calc(8px + var(--sal));top:122px;font-size:12px;font-weight:700}
 #feed{right:10px;top:60px;font-size:12px;text-align:right;pointer-events:none}
-#slots{right:max(8px,env(safe-area-inset-right));top:6px;display:flex;gap:4px}
+#slots{right:calc(8px + var(--sar));top:6px;display:flex;gap:4px}
 #slots button{min-width:88px;height:44px}
 #slots #slot2{min-width:48px}
 #cross{left:50%;top:50%;transform:translate(-50%,-50%);font-size:28px;pointer-events:none}
@@ -44,18 +44,18 @@ input{user-select:text;-webkit-user-select:text;width:120px}
 #end{position:fixed;inset:0;z-index:3;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;background:#000a}
 #result{font-size:clamp(34px,8vw,64px)}
 #end button{padding:12px 30px}
-#gear{right:max(12px,env(safe-area-inset-right));top:10px;width:42px;height:42px}
+#gear{right:calc(12px + var(--sar));top:10px;width:42px;height:42px}
 #gear svg{width:100%;height:100%;fill:none;stroke:#fff;stroke-width:2}
-#gfx{right:max(12px,env(safe-area-inset-right));top:58px;display:flex;gap:6px}
+#gfx{right:calc(12px + var(--sar));top:58px;display:flex;gap:6px}
 #gfx .on{background:#ffc400;color:#000;text-shadow:none}
-#modes{right:max(12px,env(safe-area-inset-right));bottom:88px;text-align:right}
+#modes{right:calc(12px + var(--sar));bottom:88px;text-align:right}
 #modes .on{border:2px solid #ffc400}
 #room{background:#000a;padding:8px;margin-bottom:6px}
 #code{width:64px}
 #buy{left:50%;top:92px;transform:translateX(-50%);width:300px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:#000c;padding:10px;z-index:3!important}
 #buy p{grid-column:1/-1;text-align:center}
-#count{left:calc(max(8px,env(safe-area-inset-left)) + 118px);top:10px}
-#sprint{left:max(48px,env(safe-area-inset-left));bottom:148px}
+#count{left:calc(calc(8px + var(--sal)) + 118px);top:10px}
+#sprint{left:calc(48px + var(--sal));bottom:148px}
 #prone{right:232px;bottom:10px}
 #frag{left:232px;bottom:12px}
 #smoke{left:292px;bottom:12px}
@@ -147,8 +147,8 @@ body.editing #combat .round{outline:2px dashed #ffc400}
 
 /* Clean mobile HUD: centre stays clear, gadgets live in the tray */
 #map{width:96px;height:96px}
-#count{left:calc(max(8px,env(safe-area-inset-left)) + 106px);top:8px;font-size:11px}
-#feed{left:calc(max(8px,env(safe-area-inset-left)) + 106px);right:auto;top:28px;text-align:left}
+#count{left:calc(calc(8px + var(--sal)) + 106px);top:8px;font-size:11px}
+#feed{left:calc(calc(8px + var(--sal)) + 106px);right:auto;top:28px;text-align:left}
 #top{top:30px;font-size:12px}
 #fire{right:56px;bottom:40px;left:auto;top:auto;width:84px;height:84px}
 #jump{right:70px;bottom:148px;left:auto;top:auto;width:52px;height:52px}
@@ -181,8 +181,8 @@ select{font:600 12px system-ui,sans-serif;color:#fff;background:#10161d;border:1
 #blist small{display:block;margin-top:6px;font-size:10px;opacity:.8}
 #share{padding:12px 24px;background:#00a86b;z-index:1}
 #mic,#spk{top:58px;width:40px;height:40px;font-size:16px;left:auto}
-#mic{right:max(60px,calc(env(safe-area-inset-right) + 60px))}
-#spk{right:max(12px,env(safe-area-inset-right))}
+#mic{right:max(60px,calc(var(--sar) + 60px))}
+#spk{right:calc(12px + var(--sar))}
 #mic.on,#spk.on{border:2px solid #00e676;box-shadow:0 0 10px #00e676}
 #flist div{display:flex;gap:5px;align-items:center;margin:6px 0;font-size:12px;text-align:left}
 #flist span{flex:1}
@@ -211,7 +211,7 @@ body #lobby .modal,body #lobby #profile,body #settings,body #pack{position:fixed
 #brand #logo,#brand #badge{position:static;transform:none;left:auto;top:auto;margin:2px auto}
 #brand #logo{font-size:22px}
 #brand #badge{display:inline-block;font-size:10px;padding:2px 10px}
-#tabrow{display:flex;gap:5px;overflow-x:auto;max-width:calc(100vw - 250px);touch-action:pan-x;padding-bottom:2px}
+#tabrow{display:flex;gap:5px;overflow-x:auto;max-width:calc(100vw - 250px - var(--sal) - var(--sar));touch-action:pan-x;padding-bottom:2px}
 #tabrow button{flex:none;font-size:11px;padding:6px 8px;touch-action:manipulation}
 
 #splash{position:fixed;inset:0;z-index:3000;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%,#0b3d2e,#0a1020 70%);text-align:center}
@@ -282,3 +282,16 @@ body #lobby #friends.modal{left:auto!important;right:0!important;top:0!important
 #feed .kill.dead{border:1px solid #ff3040}
 #feed small{color:#ffc43d}
 .kico{width:14px;height:14px;background:#fff;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+
+/* Edge-to-edge: fills the whole screen behind the notch, keeps controls inside the safe area */
+:root{--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px)}
+html,body{width:100vw;height:100vh;height:100dvh;margin:0;overflow:hidden;background:#000}
+body>canvas:first-child{display:block;width:100vw!important;height:100vh!important;height:100dvh!important}
+#combat{position:fixed;inset:var(--sat) var(--sar) var(--sab) var(--sal);transform:translateZ(0);pointer-events:none}
+#combat>*{pointer-events:auto}
+#joyhint{left:calc(56px + var(--sal))}
+#drive{right:calc(66px + var(--sar))}
+#gas{right:calc(56px + var(--sar))}
+#brake,#horn{right:calc(150px + var(--sar))}
+#eject{right:calc(40px + var(--sar))}
+#lobby{padding:0}
