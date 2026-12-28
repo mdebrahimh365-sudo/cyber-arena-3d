@@ -7,6 +7,13 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /* ---------- Audio ---------- */
 let ac;
+const voicePack = { behind: new Audio('behind.mp3'), headshot: new Audio('headshot.mp3') };
+function playVoice(name) {
+  if (!+cfg.sfx || !voicePack[name]) return;
+  const v = voicePack[name].cloneNode();
+  v.volume = Math.min(1, cfg.sfx);
+  v.play().catch(() => {});
+}
 function beep(from, to, dur, type = 'sawtooth', vol = 0.1, level = cfg.sfx) {
   if (!ac || !+level) return;
   const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
@@ -704,6 +711,7 @@ function finish(won) {
   const gold = (won ? 100 : 20) + kills * 10;
   const before = saved('rp'), after = Math.max(0, before + rp), tier = tierOf(after);
   localStorage.setItem('bi-rp', after);
+  pushScore().catch(() => {});
   localStorage.setItem('bi-gold', saved('gold') + gold);
   $('result').textContent = won ? 'বিজয়!' : 'Eliminated';
   $('sub').textContent = won ? 'BOOYAH MAMA!' : 'আবার চেষ্টা কর!';
@@ -829,7 +837,7 @@ function pickup(swap) {
     gloos++;
     me.shield = Math.min(100, me.shield + 50);
     refill();
-    if (kind === 'air') give('awm');
+    if (kind === 'air') give('awm'), me.shield = 100, setBag(me, 3), floatText('🔴 AWM + Vest Lv.3!');
   }
   beep(500, 1200, 0.12, 'triangle');
 }
@@ -923,6 +931,7 @@ function shoot() {
     beep(2400, 1800, 0.18, 'square', 0.15);
     beep(3300, 3200, 0.3, 'triangle', 0.12);
     feed('HEADSHOT!');
+    playVoice('headshot');
   } else if (any) beep(1400, 900, 0.05, 'square');
 }
 function reload() {
@@ -935,9 +944,9 @@ function reload() {
   beep(300, 600, 0.2, 'triangle');
   dropMag();
 }
-function wall(x, z, angle) {
+function wall(x, z, angle, color = 0x8fe3ff) {
   const sideways = Math.abs(Math.sin(angle)) > 0.7;
-  const m = solid(sideways ? 0.5 : 3, 2.2, sideways ? 3 : 0.5, 0x8fe3ff, x + Math.sin(angle) * 2, 1.1, z + Math.cos(angle) * 2);
+  const m = solid(sideways ? 0.5 : 3, 2.2, sideways ? 3 : 0.5, color, x + Math.sin(angle) * 2, 1.1, z + Math.cos(angle) * 2);
   if (fancy()) {
     const edge = new THREE.Mesh(boxGeo, edgeMat);
     edge.scale.setScalar(1.08);
@@ -950,7 +959,7 @@ function wall(x, z, angle) {
 function gloo() {
   if (!gloos || state !== 'play' || !me.alive || me.down) return;
   gloos--;
-  wall(me.x, me.z, yaw);
+  wall(me.x, me.z, yaw, glooColors[glooSkin]);
   me.gesture = 0.5;
   if (!me.prone) crouch = true;
   send({ t: 'w', x: me.x, z: me.z, a: yaw });
@@ -1259,7 +1268,7 @@ function startHeal(b) {
     b.body.add(b.prop);
   }
   b.prop.visible = true;
-  radio(b, 4);
+  radio(b, 5);
 }
 function botLoot(b) {
   let want = null, near = 14;
@@ -1460,7 +1469,7 @@ function updateMatch(dt) {
   if (clock > dropAt) {
     dropAt += 30;
     addLoot(rand(-zone, zone) * 0.5, rand(-zone, zone) * 0.5, 'air');
-    feed('Supply airdrop incoming');
+    feed('🔴 এয়ারড্রপ আসছে! AWM + Vest Lv.3');
   }
   for (const l of loot) if (l.air && l.g.position.y > 0) {
     l.g.position.y = Math.max(0, l.g.position.y - 6 * dt);
@@ -1631,6 +1640,7 @@ function frame() {
   sun.position.set(focus.x + sunOff.x, sunOff.y, focus.z + sunOff.z);
   sun.target.position.set(focus.x, 0, focus.z);
   effects(dt);
+  liveExtras();
   renderView(dt);
 }
 let uid = localStorage.getItem('bi-uid');
@@ -2019,7 +2029,7 @@ function popDamage(s, amount, head) {
   popPoint.set(s.x, s.y + 2.2, s.z).project(camera);
   if (popPoint.z > 1) return;
   const el = pops[popIndex++ % pops.length];
-  el.textContent = (head ? '💀 ' : '') + Math.round(amount);
+  el.textContent = (head ? '💀 -' : '-') + Math.round(amount);
   el.style.left = (popPoint.x + 1) / 2 * innerWidth + rand(-25, 25) + 'px';
   el.style.top = (1 - popPoint.y) / 2 * innerHeight + rand(-10, 10) + 'px';
   el.className = '';
@@ -2033,10 +2043,12 @@ function announce() {
   roundKills++;
   chain = performance.now() - lastKill < 10000 ? chain + 1 : 1;
   lastKill = performance.now();
-  const text = mode === 'cs' && roundKills === 4 ? 'পুরাই আগুন! ACE' : chain > 1 ? ['ডাবল কিল! মামা সেরা!', 'হ্যাটট্রিক! থামবি নাকি?', 'পুরাই আগুন!'][Math.min(chain, 4) - 2] : firstBlood ? '' : 'ফার্স্ট ব্লাড!';
+  const text = mode === 'cs' && roundKills === 4 ? 'পুরাই আগুন! ACE' : chain > 1 ? ['DOUBLE KILL!', 'TRIPLE KILL!', 'BOOYAH MAMA!'][Math.min(chain, 4) - 2] : firstBlood ? '' : 'ফার্স্ট ব্লাড!';
   firstBlood = true;
   if (!text) return;
   $('banner').textContent = text;
+  $('banner').hidden = true;
+  void $('banner').offsetWidth;
   $('banner').hidden = false;
   clearTimeout(bannerTimer);
   bannerTimer = setTimeout(() => { $('banner').hidden = true; }, 2200);
@@ -2047,7 +2059,7 @@ function knock(s, by) {
   Object.assign(s, { down: true, prone: true, hp: 60, reviving: 0 });
   if (s === me) firing = scoped = false, me.emote = me.skill = 0;
   feed(`${by ? by.name : 'Zone'} knocked ${s.name}`);
-  if (s !== me) radio(s, 2);
+  if (s !== me) radio(s, 3);
 }
 function revive(s) {
   Object.assign(s, { down: false, prone: false, hp: 40, reviving: 0 });
@@ -2499,7 +2511,7 @@ $('hreset').onclick = () => {
 };
 applyHud();
 
-const sayings = ['🔥 রাশ কর মামা!', '⚠️ এনিমি সামনে!', '❤️ ভাই রিভাইভ দে!', '💣 বোম মারলাম!', '☕ আগে চা খাই!'];
+const sayings = ['🔥 রাশ কর মামা!', '⚠️ পিছে এনিমি!', '🎯 মামা হেডশট!', '❤️ ভাই রিভাইভ দে!', '💣 বোম মারলাম!', '☕ আগে চা খাই!'];
 let sayTimer, pingAt = new THREE.Vector3(), pingT = 0;
 function say(i, mine = true, who = 'Friend') {
   $('saybar').textContent = (mine ? 'You: ' : who + ': ') + sayings[i];
@@ -2510,6 +2522,8 @@ function say(i, mine = true, who = 'Friend') {
   clearTimeout(sayTimer);
   sayTimer = setTimeout(() => { $('saybar').hidden = true; }, 2500);
   beep(1300, 1300, 0.06, 'square', 0.08);
+  if (i === 1) playVoice('behind');
+  if (i === 2) playVoice('headshot');
   setTimeout(() => beep(900, 900, 0.08, 'square', 0.08), 90);
   if (!mine) return;
   if (i === 1) {
@@ -3542,6 +3556,12 @@ function renderView(dt) {
   const inLobby = state === 'lobby' && !$('lobby').hidden, home = inLobby ? lobbyScene : scene;
   if (me.g.parent !== home) home.add(me.g);
   if (mate && mate.g.parent !== home) home.add(mate.g);
+  [me, mate].forEach((s, i) => {
+    if (!s) return;
+    const air = inLobby ? Math.sin(elapsed * 2.2 + i * 2) : 0;
+    s.body.scale.set(1 + air * 0.007, 1 + air * 0.011, 1 + air * 0.018);
+    if (inLobby && !(s.emote > 0)) s.body.rotation.y = Math.sin(elapsed * 0.6 + i) * 0.07;
+  });
   if (!inLobby) return renderer.render(scene, camera);
   if (!cfg.low) lobbyScene.environment = scene.environment;
   if (lobbyShadow !== renderer.shadowMap.enabled) {
@@ -3582,7 +3602,7 @@ const icons = {
 const uri = d => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='${d}'/></svg>`)}")`;
 const iconMap = [['#tabVault', 'shirt', 'Vault'], ['#tabWeapon', 'gun', 'Weapon'], ['#tabLuck', 'wheel', 'Luck Royale'], ['#tabMis', 'target', 'Missions'], ['#tabBoard', 'cup', 'Districts'], ['#tabFriends', 'users', 'Friends'], ['#tabDaily', 'gift', 'Daily Bonus'],
   ['#mic', 'mic', ''], ['#spk', 'spk', ''], ['#pause', 'gear', ''], ['[data-mode="br"]', 'chute'], ['[data-mode="cs"]', 'users'], ['[data-mode="duel"]', 'target'], ['[data-mode="train"]', 'gun'], ['#start,#again', 'play'], ['#play', 'play', 'PLAY'],
-  ['#skill,[data-diff]', 'bolt'], ['#frag', 'bomb'], ['#smoke', 'cloud'], ['#drive', 'car'], ['#horn', 'horn'], ['#gas', 'up'], ['#brake', 'stop'], ['#slots button,[data-gun],[data-buy]', 'gun'], ['#shopbtn', 'cart', 'Shop'], ['#revive,[data-use]', 'plus'], ['#eject', 'chute'],
+  ['#skill,[data-diff]', 'bolt'], ['[data-gloo]', 'shirt'], ['[data-board]', 'cup'], ['#frag', 'bomb'], ['#smoke', 'cloud'], ['#drive', 'car'], ['#horn', 'horn'], ['#gas', 'up'], ['#brake', 'stop'], ['#slots button,[data-gun],[data-buy]', 'gun'], ['#shopbtn', 'cart', 'Shop'], ['#revive,[data-use]', 'plus'], ['#eject', 'chute'],
   ['#copy', 'copy'], ['#helmet', 'shirt'], ['#create,#fadd', 'plus'], ['#join,#dclaim,#hsave', 'check'], ['#spin', 'wheel'], ['#share', 'share'], ['[data-close],#done,#close,#packclose,#leave,[data-drop]', 'x'], ['[data-tab],#customhud,#hreset', 'gear'], ['#fadd', 'search'], ['#f-friends', 'users'], ['#f-add', 'search'], ['#f-req', 'gift']];
 function decorate() {
   for (const [sel, icon, label] of iconMap) document.querySelectorAll(sel).forEach(b => {
@@ -3595,5 +3615,88 @@ function decorate() {
 decorate();
 new MutationObserver(decorate).observe($('packlist'), { childList: true });
 if (cfg.low) document.body.classList.add('low');
+
+/* ---------- Behind-you callout and airdrop smoke ---------- */
+let behindAt = 0;
+function liveExtras() {
+  if (state !== 'play') return;
+  if (performance.now() > behindAt && bots.some(b => b.alive && !b.down && b.tgt === me && b.los && gap(b, me) < 14 && (b.x - me.x) * Math.sin(yaw) + (b.z - me.z) * Math.cos(yaw) < -0.4 * gap(b, me))) {
+    behindAt = performance.now() + 12000;
+    playVoice('behind');
+  }
+  for (const l of loot) if (l.air && performance.now() > (l.puff || 0)) {
+    l.puff = performance.now() + 110;
+    burst(l.g.position, 0xff2a2a, 2, 0.32, -2.5, 0.7);
+  }
+}
+
+/* ---------- Gloo wall skins ---------- */
+let glooSkin = +localStorage.getItem('bi-gloo') || 0;
+const glooColors = [0x8fe3ff, 0x006a4f, 0xffc409];
+const GlooMat = cfg.low ? THREE.MeshLambertMaterial : THREE.MeshStandardMaterial;
+mats[0x006a4f] = new GlooMat({ map: canvasTex(128, '#006a4e', (x, n) => { x.fillStyle = '#f42a41'; x.beginPath(); x.arc(n / 2, n / 2, n * 0.27, 0, 7); x.fill(); }), emissive: 0x003322, transparent: true, opacity: 0.88 });
+mats[0xffc409] = new GlooMat({ color: 0xffc423, ...(cfg.low ? {} : { metalness: 0.7, roughness: 0.25 }), emissive: 0x6a4300, transparent: true, opacity: 0.85 });
+const markGloo = () => document.querySelectorAll('[data-gloo]').forEach(b => b.classList.toggle('on', +b.dataset.gloo === glooSkin));
+document.querySelectorAll('[data-gloo]').forEach(b => { b.onclick = () => { glooSkin = +b.dataset.gloo; localStorage.setItem('bi-gloo', glooSkin); markGloo(); }; });
+markGloo();
+
+/* ---------- Online leaderboard + clans (Firebase REST, free tier) ---------- */
+// paste your own two values here; empty = offline demo board
+const FIREBASE = { apiKey: '', databaseURL: '' };
+let session = null, boardTab = 'players', online = null;
+const fbReady = () => FIREBASE.apiKey && FIREBASE.databaseURL;
+async function fbJson(url, options) {
+  const r = await fetch(url, options);
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+async function fbSession() {
+  if (session && Date.now() < session.until) return session;
+  const refresh = localStorage.getItem('bi-fb');
+  const r = refresh
+    ? await fbJson(`https://securetoken.googleapis.com/v1/token?key=${FIREBASE.apiKey}`, { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh }) })
+    : await fbJson(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${FIREBASE.apiKey}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"returnSecureToken":true}' });
+  localStorage.setItem('bi-fb', r.refresh_token || r.refreshToken);
+  return session = { id: r.user_id || r.localId, token: r.id_token || r.idToken, until: Date.now() + 3000000 };
+}
+async function pushScore() {
+  if (!fbReady()) return;
+  const s = await fbSession();
+  await fbJson(`${FIREBASE.databaseURL}/players/${s.id}.json?auth=${s.token}`, { method: 'PUT', body: JSON.stringify({ name: ($('name').value || 'Player').slice(0, 16), district: $('district').value, clan: $('clan').value.trim().toUpperCase().slice(0, 12), rp: saved('rp'), t: { '.sv': 'timestamp' } }) });
+}
+function drawBoard() {
+  document.querySelectorAll('[data-board]').forEach(b => b.classList.toggle('on', b.dataset.board === boardTab));
+  const row = (label, score, mine, i) => `<div class="${mine ? 'me' : ''}"><span>#${i + 1} ${esc(label)}</span><b>${score}</b></div>`;
+  const district = $('district').value, clan = $('clan').value.trim().toUpperCase();
+  if (!online) {
+    $('bmsg').textContent = fbReady() ? 'লোড হচ্ছে…' : 'অফলাইন ডেমো স্কোর (Firebase সেট করা হয়নি)';
+    $('blist').innerHTML = boardTab === 'districts' ? boardRows().slice(0, 10).map((r, i) => row(r.d, r.score, r.d === district, i)).join('') : '';
+    return;
+  }
+  $('bmsg').textContent = `লাইভ: সেরা ${online.length} জন প্লেয়ার`;
+  if (boardTab === 'players') {
+    $('blist').innerHTML = online.slice(0, 20).map((p, i) => row(`${p.clan ? '[' + p.clan + '] ' : ''}${p.name} · ${p.district}`, +p.rp || 0, p.id === session?.id, i)).join('');
+    return;
+  }
+  const key = boardTab === 'clans' ? 'clan' : 'district', total = {};
+  online.forEach(p => { if (p[key]) total[p[key]] = (total[p[key]] || 0) + (+p.rp || 0); });
+  $('blist').innerHTML = Object.entries(total).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([n, v], i) => row(n, v, n === (key === 'clan' ? clan : district), i)).join('') || '<p>এখনো কোনো ক্ল্যান নেই।</p>';
+}
+async function loadBoard() {
+  drawBoard();
+  if (!fbReady()) return;
+  try {
+    await pushScore();
+    const data = await fbJson(`${FIREBASE.databaseURL}/players.json?orderBy=%22rp%22&limitToLast=200`);
+    online = Object.entries(data || {}).map(([id, p]) => ({ ...p, id })).sort((a, b) => b.rp - a.rp);
+    drawBoard();
+  } catch (e) {
+    $('bmsg').textContent = 'সার্ভারে সংযোগ হলো না। Firebase সেটিং দেখুন।';
+  }
+}
+$('clan').value = localStorage.getItem('bi-clan') || '';
+$('clan').onchange = () => { localStorage.setItem('bi-clan', $('clan').value.trim()); loadBoard(); };
+document.querySelectorAll('[data-board]').forEach(b => { b.onclick = () => { boardTab = b.dataset.board; drawBoard(); }; });
+$('tabBoard').onclick = () => { $('board').hidden = false; loadBoard(); };
 
 frame();

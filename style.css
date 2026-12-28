@@ -257,3 +257,13 @@ body #lobby #friends.modal{left:auto!important;right:0!important;top:0!important
 #diff{margin-bottom:5px}
 #diff button{font-size:10px;padding:5px 8px}
 #diff .on{background:#ffc400;color:#211800;text-shadow:none}
+
+/* kill streak glow, bigger headshot numbers */
+#banner{font-size:38px;color:#ffd54a;text-shadow:0 0 8px #ffb300,0 0 24px #ff8f00,0 3px 0 #5a3200;animation:streak .45s ease-out}
+@keyframes streak{from{scale:2.2;opacity:0}to{scale:1;opacity:1}}
+.pop.head{font-size:34px;font-weight:900;text-shadow:0 0 8px #000}
+[data-gloo].on,[data-board].on{border-color:#ffc43d;color:#ffc43d}
+
+/* damage numbers: golden body shots, glowing red headshots */
+.pop{color:#ffc928;font-weight:900;text-shadow:0 0 6px #ff9d00,0 2px 2px #000}
+.pop.head{color:#ff1f2d;text-shadow:0 0 6px #ff0000,0 0 16px #ff0000,0 2px 2px #000}

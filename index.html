@@ -1,13 +1,9 @@
-```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Dhaka Clash 3D</title>
-<link rel="icon" type="image/png" href="icon-512.png">
-<link rel="apple-touch-icon" href="icon-512.png">
-<link rel="manifest" href="manifest.json">
 <meta name="screen-orientation" content="landscape">
 <meta name="x5-orientation" content="landscape">
 <meta name="full-screen" content="yes">
@@ -20,7 +16,7 @@
 <div id="touch"></div>
 <div id="lobby">
 <div id="card"><button id="avatar" aria-label="Profile">FR</button><div><input id="name" maxlength="12" aria-label="Player name"><br><span id="lvl"></span> <span id="uid"></span> <button id="copy">Copy UID</button><br><select id="district" aria-label="Home district"></select></div><div class="wallet"><b>Gold <span id="gold"></span></b><b>Diamonds <span id="gems"></span></b><b id="rank"></b></div></div>
-<div id="tabs"><div id="vault" hidden><div id="skins"></div><span id="vmsg"></span><button id="helmet">Helmet color</button></div>
+<div id="tabs"><div id="vault" hidden><div id="skins"></div><span id="vmsg"></span><button id="helmet">Helmet color</button><div>Gloo Wall: <button data-gloo="0">নীল</button><button data-gloo="1">BD Flag</button><button data-gloo="2">Golden</button></div></div>
 <div id="weapons" hidden><button data-gun="ak">AKM</button><button data-gun="sg">M1887</button><button data-gun="mp40">MP40</button><button data-gun="awm">AWM</button></div>
 <div id="tabrow" class="scroll"><button id="tabVault">VAULT</button> <button id="tabWeapon">WEAPON</button> <button id="tabLuck">LUCK ROYALE</button> <button id="tabMis">MISSIONS</button> <button id="tabBoard">DISTRICTS</button> <button id="tabFriends">FRIENDS</button> <button id="tabDaily">DAILY BONUS</button></div></div>
 <button id="gear" aria-label="Graphics settings"><svg viewBox="0 0 24 24"><path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8l3 3M5 19l3-3m8-8l3-3M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0"/></svg></button>
@@ -32,7 +28,7 @@
 <div id="friends" class="modal" hidden><h3>Friends</h3><nav class="ftabs"><button id="f-friends">Friends</button><button id="f-add">Add</button><button id="f-req">Requests</button></nav><div id="p-friends"><div id="flist"></div></div><div id="p-add" hidden><p id="myuid"></p><div class="frow"><input id="fuid" maxlength="8" placeholder="Friend UID" inputmode="numeric"><button id="fadd">Search</button></div><div id="found"></div></div><div id="p-req" hidden><div id="rlist"></div></div><p id="fmsg"></p><button data-close="friends">Close</button></div>
 <div id="daily" class="modal" hidden><h3>Daily Login Bonus</h3><p id="dtext"></p><button id="dclaim" class="glow">CLAIM</button><button data-close="daily">Close</button></div>
 <button id="mic" class="round" aria-label="Microphone">🎤</button><button id="spk" class="round on" aria-label="Speaker">🔊</button>
-<div id="board" class="modal" hidden><h3>District Leaderboard</h3><div id="blist"></div><button data-close="board">Close</button></div>
+<div id="board" class="modal" hidden><h3>Leaderboard</h3><input id="clan" maxlength="12" placeholder="Clan name"><div><button data-board="players">Players</button><button data-board="districts">Districts</button><button data-board="clans">Clans</button></div><p id="bmsg"></p><div id="blist"></div><button data-close="board">Close</button></div>
 <div id="luck" class="modal" hidden><h3>Luck Royale</h3><div id="reel"></div><p id="luckmsg"></p><button id="spin">SPIN (100 Gold)</button><button data-close="luck">Close</button></div>
 <div id="missions" class="modal" hidden><h3>Daily Missions</h3><div id="mlist"></div><button data-close="missions">Close</button></div>
 <div id="profile" hidden><h2>Profile</h2><p id="stat"></p><button id="close">Close</button></div>
@@ -64,7 +60,7 @@
 <div class="tab" id="tc" hidden><button id="customhud">CUSTOM HUD</button></div>
 <div class="tab" id="ta" hidden><label>Sound effects<input type="range" data-k="sfx" min="0" max="1" step="0.1"></label><label>Lobby music<input type="range" data-k="music" min="0" max="1" step="0.1"></label></div>
 </div>
-<div id="splash"><img src="icon-512.png" alt="Dhaka Clash 3D" style="width:110px;height:110px;border-radius:24px;box-shadow:0 0 28px #ffc43d88;"><h1>ঢাকা ক্ল্যাশ 3D</h1><button id="play">▶ PLAY</button><p>Tap to start in fullscreen landscape</p></div>
+<div id="splash"><h1>ঢাকা ক্ল্যাশ 3D</h1><button id="play">▶ PLAY</button><p>Tap to start in fullscreen landscape</p></div>
 <div id="rotate"><div class="phone"></div><p>Rotate your phone to Landscape</p></div>
 <div id="scrim" hidden></div>
 <div id="end" hidden><canvas id="fx"></canvas><h1 id="result"></h1><h2 id="sub"></h2><p id="summary"></p><p id="endrank"></p><button id="share" hidden>📸 Share Booyah</button><button id="again">Play again</button></div>
