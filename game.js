@@ -8,8 +8,32 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /* ---------- Audio ---------- */
 let ac;
 const voicePack = { behind: new Audio('behind.mp3'), headshot: new Audio('headshot.mp3') };
+let muted = localStorage.getItem('bi-mute') === '1', master = null;
+function bus() {
+  if (!master) master = ac.createGain(), master.gain.value = muted ? 0 : 1, master.connect(ac.destination);
+  return master;
+}
+const voiceBuffers = {};
+function loadVoices() {
+  for (const k in voicePack) if (!(k in voiceBuffers)) {
+    voiceBuffers[k] = null;
+    fetch(k + '.mp3').then(r => { if (!r.ok) throw r.status; return r.arrayBuffer(); })
+      .then(data => new Promise((ok, no) => ac.decodeAudioData(data, ok, no)))
+      .then(buffer => { voiceBuffers[k] = buffer; })
+      .catch(() => { delete voiceBuffers[k]; });
+  }
+}
+['pointerdown', 'touchend', 'click'].forEach(e => addEventListener(e, () => { sound(); if (ac.state !== 'running') ac.resume(); loadVoices(); }, true));
 function playVoice(name) {
-  if (!+cfg.sfx || !voicePack[name]) return;
+  if (muted || !+cfg.sfx || !voicePack[name]) return;
+  if (ac && voiceBuffers[name]) {
+    const src = ac.createBufferSource(), gain = ac.createGain();
+    src.buffer = voiceBuffers[name];
+    gain.gain.value = Math.min(1, cfg.sfx);
+    src.connect(gain);
+    gain.connect(bus());
+    return src.start();
+  }
   const v = voicePack[name].cloneNode();
   v.volume = Math.min(1, cfg.sfx);
   v.play().catch(() => {});
@@ -23,7 +47,7 @@ function beep(from, to, dur, type = 'sawtooth', vol = 0.1, level = cfg.sfx) {
   g.gain.setValueAtTime(vol * level, t);
   g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   o.connect(g);
-  g.connect(ac.destination);
+  g.connect(bus());
   o.start();
   o.stop(t + dur);
 }
@@ -516,7 +540,7 @@ function soldier(skin, name) {
   const gun = new THREE.Group(), clip = new THREE.Group();
   const tube = (r, len, color, y, z) => { add(cached('t' + [r, len], () => new THREE.CylinderGeometry(r, r, len, SEG)), color, 0, y, z, gun).rotation.x = Math.PI / 2; };
   add(plate(0.09, 0.14, 0.46), steel, 0, 0, 0, gun);
-  add(plate(0.1, 0.1, 0.3), dark, 0, 0.005, 0.36, gun);
+  add(plate(0.1, 0.1, 0.3), steel, 0, 0.005, 0.36, gun);
   tube(0.022, 0.4, 0x111111, 0.025, 0.69);
   tube(0.038, 0.09, 0x111111, 0.025, 0.91);
   tube(0.035, 0.2, 0x111111, 0.13, 0.02);
@@ -594,8 +618,8 @@ function animate(s, moving, dt, crouched) {
   });
   if (s.gesture > 0) s.gesture -= dt;
   if (s.inspect > 0) s.inspect -= dt;
-  const armed = s.gun.visible && !gliding && !s.down && !(s.healing > 0);
-  s.gun.children.forEach(c => { c.visible = !gliding && !s.down && !(s.healing > 0); });
+  const armed = s.gun.visible && !gliding && !s.down && !(s.healing > 0) && !(s.emote > 0);
+  s.gun.children.forEach(c => { c.visible = !gliding && !s.down && !(s.healing > 0) && !(s.emote > 0); });
   const aim = mine ? pitch : 0, ads = mine && scoped;
   const reload = mine && reloading > 0 ? clamp(1 - reloading / 1.6, 0, 1) : 0, swap = Math.sin(clamp((reload - 0.15) / 0.65, 0, 1) * Math.PI);
   const look2 = s.inspect > 0 ? Math.sin((1 - s.inspect / 2) * Math.PI) : 0;
@@ -628,11 +652,20 @@ function animate(s, moving, dt, crouched) {
   }
   if (s.emote > 0) {
     s.emote -= dt;
+    const type = s.emoteType ?? 1, wag = Math.sin(s.idle * 10);
+    if (type === 0) {
+      reach2(s.arms[0], ikT.set(-0.58 + wag * 0.2, 2.02, 0.12), -1);
+      s.body.rotation.z = wag * 0.04;
+    } else if (type === 2) {
+      if (s.emote > 1.6) reach2(s.arms[0], ikT.set(-0.17, 2, 0.17), -1);
+      else pose2(0, -2.9, -0.35, -0.2), pose2(1, -0.3, 0.7, -1.9);
+    } else {
     const beat = Math.sin(s.idle * 9);
     s.arms.forEach((a, i) => pose2(i, -2.3 + (i ? beat : -beat) * 0.7, (i ? 1 : -1) * 0.6, -0.8));
     s.legs.forEach((l, i) => { l.rotation.x = -Math.max(0, i ? beat : -beat) * 0.9; l.joint.rotation.x = Math.max(0, i ? beat : -beat) * 1.5; });
     s.body.rotation.y = Math.sin(s.idle * 4.5) * 0.9;
     s.body.position.y = Math.abs(beat) * 0.14;
+    }
   }
   s.g.position.set(s.x, s.y, s.z);
   s.blob.visible = !renderer.shadowMap.enabled && !s.chute.visible;
@@ -759,7 +792,7 @@ function hurt(s, amount, by) {
   s.fall = 1.2;
   if (by === me) announce();
   firstBlood = true;
-  feed(by ? `${by.name} knocked out ${s.name}${by.used ? ' with ' + by.used : ''}` : `${s.name} fell to the Blue Zone`);
+  killFeed(by, s, by === me && !!(headHit || (mode === 'duel' && me.lastHead)));
   if (mode === 'train') {
     s.respawn = 2.5;
     return;
@@ -837,7 +870,7 @@ function pickup(swap) {
     gloos++;
     me.shield = Math.min(100, me.shield + 50);
     refill();
-    if (kind === 'air') give('awm'), me.shield = 100, setBag(me, 3), floatText('🔴 AWM + Vest Lv.3!');
+    if (kind === 'air') give('awm'), me.shield = 100, meds += 2, setBag(me, 3), floatText('🔴 AWM + Vest Lv.3 + 3 Medkits!');
   }
   beep(500, 1200, 0.12, 'triangle');
 }
@@ -921,7 +954,7 @@ function shoot() {
     const h = hit.object.userData.head;
     any = true;
     head = head || h;
-    headHit = h;
+    headHit = me.lastHead = h;
     me.used = guns[w.type][0];
     hurt(t, h ? (w.type === 'awm' ? 450 : damage * 2.5) : damage, me);
     me.used = '';
@@ -1460,7 +1493,7 @@ function updateBot(b, dt) {
 }
 function updateMatch(dt) {
   clock += dt;
-  zone = Math.max(10, 175 - Math.max(0, clock - 20) * 1.1);
+  zone = zoneInfo(clock).r;
   zoneWall.scale.set(zone, 1, zone);
   for (const s of bots.concat(me)) if (s.alive && s.landed && Math.hypot(s.x, s.z) > zone) {
     s.zoneTick = (s.zoneTick || 0) + dt;
@@ -1468,8 +1501,7 @@ function updateMatch(dt) {
   }
   if (clock > dropAt) {
     dropAt += 30;
-    addLoot(rand(-zone, zone) * 0.5, rand(-zone, zone) * 0.5, 'air');
-    feed('🔴 এয়ারড্রপ আসছে! AWM + Vest Lv.3');
+    callAirdrop(rand(-zone, zone) * 0.5, rand(-zone, zone) * 0.5);
   }
   for (const l of loot) if (l.air && l.g.position.y > 0) {
     l.g.position.y = Math.max(0, l.g.position.y - 6 * dt);
@@ -1490,7 +1522,8 @@ function hud() {
   const alive = bots.filter(b => b.alive).length + (me.alive ? 1 : 0);
   $('top').textContent = state === 'wait' ? `Match starts in ${Math.ceil(timer)}s` : state === 'plane' ? 'Drag to look around, then eject' : state === 'drop' ? 'Steer with the left stick' : '';
   $('count').textContent = `Alive: ${alive} | Kills: ${kills}`;
-  $('map').hidden = mode !== 'br';
+  $('map').hidden = mode !== 'br' && mode !== 'cs';
+  if (mode === 'br' && state === 'play') $('top').textContent = zoneInfo(clock).text;
   if (mode !== 'br') $('top').textContent = `${mode === 'cs' ? 'Clash Squad' : mode === 'train' ? 'Training Ground' : '1v1'}  ${score[0]} : ${score[1]}${state === 'buy' ? '  Buy ' + Math.ceil(timer) + 's' : ''}`;
   $('frag').textContent = 'Frag ' + frags;
   $('smoke').textContent = 'Smoke ' + smokes;
@@ -1537,11 +1570,9 @@ function hud() {
   map.beginPath();
   map.arc(55, 55, zone * 0.29, 0, 7);
   map.stroke();
-  for (const l of loot) if (l.air) dot(l.g.position.x, l.g.position.z, 4, '#ff3d00');
   if (red) dot(red.x, red.z, 9, 'rgba(255,40,40,.5)');
   if (uavT > 0) for (const b of bots) if (b.alive && b.landed) dot(b.x, b.z, 2 + Math.abs(Math.sin(elapsed * 6)) * 2, '#ff2e2e');
-  const p = state === 'plane' ? plane.position : me;
-  if (state !== 'wait') dot(p.x, p.z, 3, '#ffeb3b');
+  radar();
 }
 
 /* ---------- Main loop ---------- */
@@ -1640,6 +1671,8 @@ function frame() {
   sun.position.set(focus.x + sunOff.x, sunOff.y, focus.z + sunOff.z);
   sun.target.position.set(focus.x, 0, focus.z);
   effects(dt);
+  updateFlight();
+  zoneWarning();
   liveExtras();
   renderView(dt);
 }
@@ -1729,7 +1762,6 @@ function effects(dt) {
   if ((smoke -= dt) <= 0) {
     smoke = 0.2;
     for (const l of loot) l.g.visible = l.air || Math.hypot(l.g.position.x - camera.position.x, l.g.position.z - camera.position.z) < 45;
-    for (const l of loot) if (l.air) burst(l.g.position, 0xe0533d, 1, 0.45, -1.5, 0.6);
   }
   for (let i = particles.length - 1; i >= 0; i--) {
     const q = particles[i];
@@ -2043,7 +2075,7 @@ function announce() {
   roundKills++;
   chain = performance.now() - lastKill < 10000 ? chain + 1 : 1;
   lastKill = performance.now();
-  const text = mode === 'cs' && roundKills === 4 ? 'পুরাই আগুন! ACE' : chain > 1 ? ['DOUBLE KILL!', 'TRIPLE KILL!', 'BOOYAH MAMA!'][Math.min(chain, 4) - 2] : firstBlood ? '' : 'ফার্স্ট ব্লাড!';
+  const text = mode === 'cs' && roundKills === 4 ? 'পুরাই আগুন! ACE' : chain > 1 ? ['DOUBLE KILL!', 'TRIPLE KILL!', 'BOOYAH MAMA!'][Math.min(chain, 4) - 2] : headHit || (mode === 'duel' && me.lastHead) ? 'HEADSHOT MAMA!' : firstBlood ? '' : 'ফার্স্ট ব্লাড!';
   firstBlood = true;
   if (!text) return;
   $('banner').textContent = text;
@@ -2134,7 +2166,6 @@ press('skill', () => {
   me.cd = 40;
   beep(300, 1200, 0.5, 'triangle', 0.15);
 });
-press('emote', () => { if (me.alive && !me.down && !car) me.emote = 4; });
 press('revive', e => { $('revive').setPointerCapture(e.pointerId); holding = true; });
 for (const type of ['pointerup', 'pointercancel']) $('revive').addEventListener(type, () => { holding = false; });
 
@@ -2887,7 +2918,7 @@ function puff(dur, vol, freq) {
   gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
   src.connect(filter);
   filter.connect(gain);
-  gain.connect(ac.destination);
+  gain.connect(bus());
   src.start();
   src.stop(t + dur);
 }
@@ -3572,7 +3603,7 @@ function renderView(dt) {
   spinners.forEach(s => { s.rotation.y += dt * 0.8; });
   for (let i = 1; i < ember.length; i += 3) if ((ember[i] += dt * (0.15 + (i % 7) * 0.04)) > 6) ember[i] = 0;
   embers.geometry.attributes.position.needsUpdate = true;
-  camera.position.x = -300 + Math.sin(elapsed * 0.25) * 0.15;
+  camera.position.set(-300 + Math.sin(elapsed * 0.25) * 0.2, 1.9 + Math.sin(elapsed * 0.4) * 0.06, 4.6 + Math.sin(elapsed * 0.17) * 0.15);
   camera.lookAt(-300, 1.2, 0);
   camera.updateMatrixWorld();
   const friend = mate && mate.g.visible;
@@ -3580,7 +3611,7 @@ function renderView(dt) {
   [me, friend && mate].forEach((s, i) => {
     tags[i].hidden = !s;
     if (!s) return;
-    const label = i ? s.name : $('name').value || 'You';
+    const label = i ? s.name : clanTag() + ($('name').value || 'You');
     if (tags[i].dataset.n !== label) tags[i].dataset.n = label, tags[i].innerHTML = `${esc(label)}<b>✓ READY</b>`;
     tagPos.set(s.x, 2.45, s.z).project(camera);
     tags[i].style.left = (tagPos.x + 1) * 50 + '%';
@@ -3591,6 +3622,7 @@ function renderView(dt) {
 
 /* ---------- Vector icons on every button ---------- */
 const icons = {
+  mute: 'M3 9h4l5-5v16l-5-5H3zM16 9l6 6M22 9l-6 6', skull: 'M5 11a7 7 0 0 1 14 0v4h-3v4H8v-4H5zM9 11h.01M15 11h.01M11 19v-3M13 19v-3',
   shirt: 'M8 3L3 7l3 4 2-1v11h8V10l2 1 3-4-5-4q-4 3-8 0z', gun: 'M2 8h18v4h-8l-1 3H9l-2 5H4l2-8H2zM16 5v3', wheel: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 3v18M3 12h18M6 6l12 12M18 6L6 18',
   target: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 12h.01', cup: 'M7 4h10v5a5 5 0 0 1-10 0zM7 6H4q0 5 4 5M17 6h3q0 5-4 5M12 14v5M8 20h8',
   users: 'M5 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0M2 21q1-7 7-7t7 7M16 4q4 2 0 8M18 14q4 2 4 7', gift: 'M3 9h18v4H3zM5 13v8h14v-8M12 9v12M12 9C4 9 6 0 12 9c6-9 8 0 0 0',
@@ -3662,7 +3694,7 @@ async function fbSession() {
 async function pushScore() {
   if (!fbReady()) return;
   const s = await fbSession();
-  await fbJson(`${FIREBASE.databaseURL}/players/${s.id}.json?auth=${s.token}`, { method: 'PUT', body: JSON.stringify({ name: ($('name').value || 'Player').slice(0, 16), district: $('district').value, clan: $('clan').value.trim().toUpperCase().slice(0, 12), rp: saved('rp'), t: { '.sv': 'timestamp' } }) });
+  await fbJson(`${FIREBASE.databaseURL}/players/${s.id}.json?auth=${s.token}`, { method: 'PUT', body: JSON.stringify({ name: ($('name').value || 'Player').slice(0, 16), district: $('district').value, clan: $('clan').value.trim().toUpperCase().slice(0, 5), rp: saved('rp'), t: { '.sv': 'timestamp' } }) });
 }
 function drawBoard() {
   document.querySelectorAll('[data-board]').forEach(b => b.classList.toggle('on', b.dataset.board === boardTab));
@@ -3698,5 +3730,196 @@ $('clan').value = localStorage.getItem('bi-clan') || '';
 $('clan').onchange = () => { localStorage.setItem('bi-clan', $('clan').value.trim()); loadBoard(); };
 document.querySelectorAll('[data-board]').forEach(b => { b.onclick = () => { boardTab = b.dataset.board; drawBoard(); }; });
 $('tabBoard').onclick = () => { $('board').hidden = false; loadBoard(); };
+
+/* ---------- Cargo plane airdrop ---------- */
+let flight = null;
+const columnMat = new THREE.MeshBasicMaterial({ color: 0xff2020, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide });
+const columnGeo = new THREE.CylinderGeometry(1.8, 0.35, 28, 10, 1, true);
+const chuteMat = new THREE.MeshBasicMaterial({ color: 0xffc12e });
+const chuteHalo = new THREE.MeshBasicMaterial({ color: 0xffa000, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false });
+function engineSound() {
+  if (!ac || !+cfg.sfx) return null;
+  const gain = ac.createGain(), filter = ac.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 320;
+  gain.gain.value = 0;
+  const oscs = [62, 66, 124].map(f => {
+    const o = ac.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.value = f;
+    o.connect(filter);
+    o.start();
+    return o;
+  });
+  filter.connect(gain);
+  gain.connect(bus());
+  return { gain, stop: () => { oscs.forEach(o => o.stop()); gain.disconnect(); } };
+}
+function callAirdrop(x, z) {
+  if (flight) return;
+  const craft = plane.clone();
+  craft.visible = true;
+  craft.rotation.set(0, Math.PI / 2, 0);
+  craft.scale.setScalar(0.7);
+  scene.add(craft);
+  flight = { craft, x, z, start: clock, dropped: false, engine: engineSound() };
+  feed('🔴 কার্গো প্লেন আসছে! AWM + Vest Lv.3 + Medkit');
+}
+function dropCrate(x, z) {
+  addLoot(x, z, 'air');
+  const l = loot[loot.length - 1];
+  l.g.position.y = 46;
+  l.chute.material = chuteMat;
+  const halo = new THREE.Mesh(sphere, chuteHalo), column = new THREE.Mesh(columnGeo, columnMat);
+  halo.scale.setScalar(1.25);
+  l.chute.add(halo);
+  column.position.y = 14;
+  l.g.add(column);
+}
+function updateFlight() {
+  if (!flight) return;
+  const t = clock - flight.start, x = flight.x - 140 + t * 35;
+  if (mode !== 'br' || state !== 'play' || t > 8) {
+    scene.remove(flight.craft);
+    flight.engine?.stop();
+    flight = null;
+    return;
+  }
+  flight.craft.position.set(x, 52, flight.z);
+  if (flight.engine) flight.engine.gain.gain.value = 0.16 * cfg.sfx * clamp(1 - Math.hypot(x - me.x, flight.z - me.z) / 160, 0.05, 1);
+  if (!flight.dropped && x >= flight.x) flight.dropped = true, dropCrate(flight.x, flight.z);
+}
+
+/* ---------- Emotes ---------- */
+function playEmote(type) {
+  if (!me.alive || me.down || car) return;
+  me.emoteType = type;
+  me.emote = 3.6;
+  $('emotepick').hidden = true;
+}
+press('emote', () => { $('emotepick').hidden = !$('emotepick').hidden; });
+document.querySelectorAll('[data-emote]').forEach(b => { b.onclick = () => playEmote(+b.dataset.emote); });
+
+/* ---------- Clan tag + live board ---------- */
+const clanTag = () => { const t = $('clan').value.trim().toUpperCase().slice(0, 5); return t ? `[${t}] ` : ''; };
+setInterval(() => { if (!$('board').hidden && fbReady()) loadBoard(); }, 15000);
+
+/* ---------- Kill feed ---------- */
+function killFeed(by, victim, head) {
+  const nm = s => esc(s === me ? clanTag() + ($('name').value || 'You') : s.name);
+  const gunName = by && (by.used || (by === me ? '' : 'Fists'));
+  const icon = d => `<i class="kico" style="--i:${uri(d).replace(/'/g, '%27').replace(/"/g, "'")}"></i>`;
+  const row = document.createElement('div');
+  row.className = 'kill' + (by === me ? ' mine' : victim === me ? ' dead' : '');
+  row.innerHTML = `<b>${by ? nm(by) : 'Blue Zone'}</b>${by ? icon(gunName ? icons.gun : icons.bomb) + `<small>${gunName || 'Explosive'}</small>` : ''}${head ? icon(icons.skull) : ''}<b>${nm(victim)}</b>`;
+  $('feed').appendChild(row);
+  while ($('feed').children.length > 4) $('feed').firstChild.remove();
+  setTimeout(() => row.remove(), 4500);
+}
+
+/* ---------- Glowing gun skins ---------- */
+const skinGlow = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false });
+for (const [w, h, d, z] of [[0.13, 0.19, 0.52, 0], [0.14, 0.14, 0.34, 0.36]]) {
+  const shell = new THREE.Mesh(boxGeo, skinGlow);
+  shell.scale.set(w, h, d);
+  shell.position.z = z;
+  shell.raycast = () => {};
+  me.gun.add(shell);
+}
+const gunSkins = [
+  { id: 'emerald', name: 'Emerald BD', cost: 800, glow: 0x00ff9c, base: '#007a52', draw: (x, n) => { x.fillStyle = '#f42a41'; for (let i = -n; i < n; i += 32) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 9, 0); x.lineTo(i + 9 + n, n); x.lineTo(i + n, n); x.fill(); } } },
+  { id: 'dragon', name: 'Golden Dragon', cost: 1500, glow: 0xffa000, base: '#d9a520', draw: (x, n) => { x.strokeStyle = '#6b2a00'; x.lineWidth = 3; for (let j = 0; j < n + 16; j += 14) for (let i = (j / 14 % 2) * 10; i < n + 16; i += 20) { x.beginPath(); x.arc(i, j, 10, 0, Math.PI); x.stroke(); } } },
+];
+for (const s of gunSkins) {
+  const b = document.createElement('button');
+  const label = () => { b.textContent = owned.has('g' + s.id) ? s.name : `🔒 ${s.name} · ${s.cost}`; };
+  b.style.borderColor = hex(s.glow);
+  b.onclick = () => {
+    if (!unlock('g' + s.id, s.cost)) return;
+    label();
+    if (!s.mat) {
+      const map = canvasTex(128, s.base, s.draw);
+      s.mat = new (cfg.low ? THREE.MeshLambertMaterial : THREE.MeshStandardMaterial)({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.55 });
+    }
+    me.gun.traverse(o => { if (o.isMesh && o.material === gunMat) o.material = s.mat; });
+    gunMat = s.mat;
+  };
+  label();
+  $('weapons').appendChild(b);
+}
+
+/* ---------- Phased Blue Zone ---------- */
+// [shrink starts, shrink ends, new radius]
+const zonePhases = [[30, 50, 110], [70, 90, 65], [110, 130, 32], [150, 170, 10]];
+function zoneInfo(t) {
+  let r = 175;
+  for (const [a, b, to] of zonePhases) {
+    if (t < a) return { r, text: `Zone shrinks in ${Math.ceil(a - t)}s` };
+    if (t < b) return { r: r + (to - r) * (t - a) / (b - a), text: `⚠ Zone closing: ${Math.ceil(b - t)}s` };
+    r = to;
+  }
+  return { r, text: 'Final zone' };
+}
+
+/* ---------- Minimap arrows and crates ---------- */
+function radar() {
+  const cs = mode === 'cs', k = cs ? 1.7 : 0.29, oz = cs ? 400 : 0;
+  const arrow = (s, angle, color, size) => {
+    map.save();
+    map.translate(55 + s.x * k, 55 + (s.z - oz) * k);
+    map.rotate(-angle);
+    map.fillStyle = color;
+    map.strokeStyle = '#000';
+    map.beginPath();
+    map.moveTo(0, size);
+    map.lineTo(-size * 0.75, -size * 0.7);
+    map.lineTo(0, -size * 0.3);
+    map.lineTo(size * 0.75, -size * 0.7);
+    map.closePath();
+    map.fill();
+    map.stroke();
+    map.restore();
+  };
+  if (cs) map.clearRect(0, 0, 110, 110), map.fillStyle = '#263238', map.fillRect(5, 19, 100, 72);
+  for (const b of bots) if (b.alive && b.landed) {
+    if (b.team === me.team) arrow(b, b.yaw, '#2dff7a', 5);
+    else if (gap(b, me) < (cs ? 18 : 35)) arrow(b, b.yaw, '#ff3030', 5);
+  }
+  if (!cs) for (const l of loot) if (l.air) {
+    const x = 55 + l.g.position.x * k, y = 55 + l.g.position.z * k, s = 4 + Math.sin(elapsed * 6);
+    map.fillStyle = '#ff8f00';
+    map.strokeStyle = '#fff';
+    map.fillRect(x - s, y - s, s * 2, s * 2);
+    map.strokeRect(x - s, y - s, s * 2, s * 2);
+    map.beginPath();
+    map.arc(x, y - s - 1, s, Math.PI, 0);
+    map.stroke();
+  }
+  if (state !== 'wait') arrow(state === 'plane' ? plane.position : me, yaw, '#ffeb3b', 6);
+}
+let tickAt = 0;
+function zoneWarning() {
+  const out = mode === 'br' && state === 'play' && me.alive && me.landed && Math.hypot(me.x, me.z) > zone;
+  $('zonefx').classList.toggle('on', out);
+  if (out && performance.now() > tickAt) tickAt = performance.now() + 700, beep(1600, 1200, 0.05, 'square', 0.14);
+  const skin = gunSkins.find(s => s.mat && s.mat === gunMat);
+  skinGlow.opacity = skin ? 0.3 + Math.sin(elapsed * 4) * 0.12 : 0;
+  if (skin) skinGlow.color.set(skin.glow);
+}
+
+/* ---------- Master mute ---------- */
+function applyMute() {
+  if (master) master.gain.value = muted ? 0 : 1;
+  voice.volume = muted ? 0 : 1;
+  voice.muted = muted || !$('spk').classList.contains('on');
+  $('mute').style.setProperty('--i', uri(muted ? icons.mute : icons.spk));
+  $('mute').setAttribute('aria-pressed', muted);
+}
+$('mute').onclick = () => {
+  muted = !muted;
+  localStorage.setItem('bi-mute', muted ? '1' : '0');
+  applyMute();
+};
+applyMute();
 
 frame();
