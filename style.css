@@ -295,3 +295,23 @@ body>canvas:first-child{display:block;width:100vw!important;height:100vh!importa
 #brake,#horn{right:calc(150px + var(--sar))}
 #eject{right:calc(40px + var(--sar))}
 #lobby{padding:0}
+
+/* Top HUD: minimap | score + kill feed | reserved for weapons and icons */
+#hudtop{position:fixed;z-index:3;top:calc(6px + var(--sat));left:calc(8px + var(--sal));right:calc(8px + var(--sar));display:grid;grid-template-columns:236px minmax(0,1fr) 236px;gap:8px;align-items:start;pointer-events:none}
+#hudtop .tl{display:flex;gap:6px;align-items:flex-start}
+#hudtop .tc{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;text-align:center}
+#hudtop #map{flex:none;width:96px;height:96px}
+#hudtop #count{position:static;font-size:11px;white-space:nowrap}
+#hudtop #top{position:static;font-size:12px}
+#hudtop #top:not(:empty){padding:3px 10px;background:#0008;border-radius:8px}
+#hudtop #feed{position:static;display:flex;flex-direction:column;align-items:center;max-width:100%;overflow:hidden;font-size:10px;text-align:center}
+#hudtop #feed>*{margin:1px auto;white-space:nowrap}
+#hudtop #feed>:nth-last-child(n+4){display:none}
+#combat #slots{top:6px;right:8px;gap:4px}
+#combat #slots button{box-sizing:border-box;width:68px;min-width:0;height:40px;padding:2px;font-size:10px;line-height:1.15;overflow:hidden}
+#combat #slots #slot2{width:44px}
+#hud #pause,#hud #mute{left:auto;right:calc(204px + var(--sar));top:calc(6px + var(--sat));width:36px;height:36px;padding:0;transform:none}
+#hud #mute{top:calc(46px + var(--sat))}
+#fps{left:calc(8px + var(--sal));top:calc(108px + var(--sat));transform:none}
+#update:not([hidden]){display:flex;gap:10px;align-items:center;top:calc(72px + var(--sat));left:50%;transform:translateX(-50%);z-index:6;max-width:80vw;padding:8px 12px;background:#0a1020ee;border:2px solid #ffc43d;border-radius:10px;font-size:12px}
+#upurl{background:#ffc400;color:#211800;font-weight:800;padding:8px 14px;border-radius:6px;text-decoration:none;text-shadow:none}

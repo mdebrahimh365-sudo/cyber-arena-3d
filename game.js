@@ -197,6 +197,44 @@ function box(w, h, d, color, x, y, z, parent, shadow) {
 
 /* ---------- World ---------- */
 const solids = [], walls = [], homes = [];
+function tacticalBox(w, h, d, base, x, z, crate) {
+  const skin = pbr(base, (c, n) => {
+    if (crate) {
+      c.fillStyle = '#0006';
+      for (let i = 0; i <= n; i += n / 5) c.fillRect(0, i - 2, n, 4);
+      c.strokeStyle = '#5a3a18'; c.lineWidth = 18;
+      c.strokeRect(9, 9, n - 18, n - 18);
+      c.beginPath(); c.moveTo(12, 12); c.lineTo(n - 12, n - 12); c.stroke();
+    } else {
+      for (let i = 0; i < n; i += n / 14) {
+        c.fillStyle = '#fff3'; c.fillRect(i, 0, 5, n);
+        c.fillStyle = '#0006'; c.fillRect(i + 9, 0, 6, n);
+      }
+      c.fillStyle = '#0007'; c.fillRect(0, 0, n, 14); c.fillRect(0, n - 18, n, 18);
+    }
+    speckle(c, n, 500, ['#0003', '#6b3a1a55', '#fff2'], 3, 5);
+  }, 1, 0.6, 256);
+  const m = solid(w, h, d, skin, x, h / 2, z);
+  m.geometry = boxGeo;
+  m.scale.set(w, h, d);
+  const edge = crate ? 0xd9ac62 : 0xb8c7d6;
+  for (const a of [-1, 1]) {
+    for (const b of [-1, 1]) box(0.14, h, 0.14, edge, x + a * w / 2, h / 2, z + b * d / 2);
+    box(w + 0.14, 0.12, 0.14, edge, x, h - 0.02, z + a * d / 2);
+    box(0.14, 0.12, d, edge, x + a * w / 2, h - 0.02, z);
+  }
+  const soft = canvasTex(64, '#000', (c, n) => {
+    c.shadowColor = c.fillStyle = '#fff';
+    c.shadowBlur = 12;
+    c.fillRect(n * 0.2, n * 0.2, n * 0.6, n * 0.6);
+  }, 1);
+  const shade = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.45, d * 1.6),
+    new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: soft, transparent: true, opacity: 0.6, depthWrite: false }));
+  shade.rotation.x = -Math.PI / 2;
+  shade.position.set(x, 0.02, z);
+  shade.raycast = () => {};
+  scene.add(shade);
+}
 function solid(w, h, d, color, x, y, z) {
   const m = box(w, h, d, color, x, y, z);
   if (hiGfx && !m.material.transparent && Math.min(w, h, d) > 0.25) m.geometry = roundedBox(w, h, d), m.scale.set(1, 1, 1);
@@ -3510,8 +3548,8 @@ for (const k of [-1, 1]) {
   solid(61, 3, 0.5, 0xd9a58b, 0, 1.5, 400 + k * 22);
   solid(0.5, 3, 44, 0xc9d6df, k * 30, 1.5, 400);
   solid(1, 3, 9, 0xd9a58b, k * 11, 1.5, 400 + k * 6);
-  solid(8, 2.4, 3, 0x3f5f8a, k * 4, 1.2, 400 - k * 11);
-  solid(2.4, 2, 2.4, 0xb8863b, k * 18, 1, 400 - k * 5);
+  tacticalBox(8, 2.4, 3, '#2f5f9e', k * 4, 400 - k * 11);
+  tacticalBox(2.4, 2, 2.4, '#a8773a', k * 18, 400 - k * 5, true);
 }
 solid(4, 3, 4, 0xc9d6df, 0, 1.5, 400);
 world.push(...scene.children.slice(mark));
@@ -4376,3 +4414,18 @@ if (hiGfx) {
 }
 
 frame();
+
+/* ---------- Update checker (silent when offline) ---------- */
+const APP_VERSION = '1.2'; // the build overwrites this from version.json
+const VERSION_URL = 'https://raw.githubusercontent.com/mdebrahimh365-sudo/cyber-arena-3d/main/version.json';
+const newer = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }) > 0;
+fetch(VERSION_URL + '?t=' + Date.now(), { cache: 'no-store' })
+  .then(r => r.ok ? r.json() : null)
+  .then(v => {
+    if (!v || !newer(v.versionName, APP_VERSION) || !String(v.apkUrl).startsWith('https://github.com/')) return;
+    $('upnotes').textContent = `v${v.versionName}: ${v.notes || ''}`;
+    $('upurl').href = v.apkUrl;
+    $('uplater').onclick = () => { $('update').hidden = true; };
+    $('update').hidden = false;
+  })
+  .catch(() => {});
