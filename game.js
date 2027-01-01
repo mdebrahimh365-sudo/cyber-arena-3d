@@ -7,7 +7,14 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /* ---------- Audio ---------- */
 let ac;
-const voicePack = { behind: new Audio('behind.mp3'), headshot: new Audio('headshot.mp3') };
+const voicePack = {};
+for (const k of ['behind', 'headshot', 'rush', 'revive', 'bomb', 'tea', 'double', 'triple', 'booyah', 'airdrop']) {
+  const a = voicePack[k] = new Audio();
+  a.preload = 'auto';
+  a.onerror = () => {};
+  a.src = k + '.mp3';
+}
+let voiceNow = null, headVoiceAt = 0;
 let muted = localStorage.getItem('bi-mute') === '1', master = null;
 function bus() {
   if (!master) master = ac.createGain(), master.gain.value = muted ? 0 : 1, master.connect(ac.destination);
@@ -20,22 +27,26 @@ function loadVoices() {
     fetch(k + '.mp3').then(r => { if (!r.ok) throw r.status; return r.arrayBuffer(); })
       .then(data => new Promise((ok, no) => ac.decodeAudioData(data, ok, no)))
       .then(buffer => { voiceBuffers[k] = buffer; })
-      .catch(() => { delete voiceBuffers[k]; });
+      .catch(() => {}); // missing file: stays silent, no retry on every tap
   }
 }
 ['pointerdown', 'touchend', 'click'].forEach(e => addEventListener(e, () => { sound(); if (ac.state !== 'running') ac.resume(); loadVoices(); }, true));
 function playVoice(name) {
   if (muted || !+cfg.sfx || !voicePack[name]) return;
+  try { voiceNow && (voiceNow.stop ? voiceNow.stop() : voiceNow.pause()); } catch (e) {} // one voice line at a time
   if (ac && voiceBuffers[name]) {
+    voiceNow = null;
     const src = ac.createBufferSource(), gain = ac.createGain();
     src.buffer = voiceBuffers[name];
     gain.gain.value = Math.min(1, cfg.sfx);
     src.connect(gain);
     gain.connect(bus());
+    voiceNow = src;
     return src.start();
   }
   const v = voicePack[name].cloneNode();
   v.volume = Math.min(1, cfg.sfx);
+  voiceNow = v;
   v.play().catch(() => {});
 }
 function beep(from, to, dur, type = 'sawtooth', vol = 0.1, level = cfg.sfx) {
@@ -63,7 +74,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x8ecbff);
-scene.fog = new THREE.FogExp2(0x9fc2e4, 0.004);
+scene.fog = new THREE.FogExp2(0x9fc2e4, 0.0018);
 const camera = new THREE.PerspectiveCamera(65, 1, 0.2, 600);
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
@@ -788,7 +799,7 @@ const me = soldier(skins[0], 'You');
 me.x = -300;
 let state = 'lobby', timer = 0, bots = [], loot = [], shields = [], clock = 0;
 let yaw = 0, pitch = 0.25, lobbySpin = 0.4, firing = false, scoped = false, crouch = false, vy = 0;
-let meds = 0, gloos = 0, kills = 0, reloading = 0, zone = 175, dropAt = 20, sprint = false, slot = 2;
+let meds = 0, gloos = 0, kills = 0, reloading = 0, zone = 175, dropAt = rand(60, 90), sprint = false, slot = 2;
 // name, damage, delay, magazine, spread, pellets, length
 const guns = { mp40: ['MP40', 17, 0.065, 32, 0.026, 1, 0.65], m4: ['M416', 21, 0.09, 30, 0.013, 1, 1.05], ak: ['AKM', 24, 0.12, 30, 0.018, 1, 1], sg: ['M1887', 15, 0.8, 2, 0.06, 7, 0.75], awm: ['AWM', 90, 1.4, 5, 0.002, 1, 1.35] };
 const slots = [null, null];
@@ -860,7 +871,7 @@ function finish(won) {
   $('sub').textContent = won ? 'BOOYAH MAMA!' : 'আবার চেষ্টা কর!';
   if (won) setTimeout(celebrate, 60);
   $('share').hidden = !won;
-  if (won) fanfare();
+  if (won) fanfare(), playVoice('booyah');
   $('result').style.color = won ? '#ffc43d' : '#ff5252';
   $('summary').textContent = `${$('name').value}: ${kills} kills${mode === 'br' ? ', place #' + place : ', rounds ' + score.join(' : ')}\n${rp >= 0 ? '+' : ''}${rp} RP, +${gold} Gold`;
   $('endrank').textContent = `◆ ${tier[0]} ${after} RP${tierOf(before)[0] !== tier[0] ? '  RANK UP!' : ''}`;
@@ -980,7 +991,7 @@ function pickup(swap) {
     gloos++;
     me.shield = Math.min(100, me.shield + 50);
     refill();
-    if (kind === 'air') give('awm'), me.shield = 100, meds += 2, setBag(me, 3), floatText('🔴 AWM + Vest Lv.3 + 3 Medkits!');
+    if (kind === 'air') give('awm'), me.vest = 3, me.shield = 100, meds += 2, setBag(me, 3), floatText('🔴 AWM + Vest Lv.3 + 3 Medkits!');
   }
   beep(500, 1200, 0.12, 'triangle');
 }
@@ -1239,10 +1250,12 @@ function startBR() {
     bots.push(b);
   }
 }
+let redMax = 1;
 function boardPlane() {
   state = 'plane';
   timer = 0;
-  red = null, redCount = 0, redNext = rand(75, 110);
+  red = null, redCount = 0, redNext = rand(100, 140), redMax = Math.random() < 0.5 ? 1 : 2;
+  dropAt = rand(60, 90);
   yaw = Math.PI / 2 + 0.45, pitch = 0.36;
   fadeIn(0.9);
   plane.visible = true;
@@ -1524,10 +1537,10 @@ function spatial(x, z) {
   const dx = x - me.x, dz = z - me.z, d = Math.hypot(dx, dz);
   return { d, gain: Math.min(1, 14 / (d + 6)) ** 1.6 * clamp((75 - d) / 40, 0, 1), pan: clamp((-dx * Math.cos(yaw) + dz * Math.sin(yaw)) / (d + 1), -1, 1) * 0.9, cutoff: Math.max(700, 7000 - d * 70) };
 }
-function boomAt(x, z) {
+function boomAt(x, z, range = 60, vol = 1) {
   const sp = spatial(x, z);
-  if (sp.d >= 60) return;
-  sp.gain = (1 - sp.d / 60) ** 1.5;
+  if (sp.d >= range) return;
+  sp.gain = vol * (1 - sp.d / range) ** 1.5;
   toneAt(sp, 110, 28, 0.6, 'sawtooth', 0.28);
   noiseAt(sp, 0.45, 0.22, 900);
 }
@@ -1701,7 +1714,7 @@ function updateMatch(dt) {
     if (s.zoneTick > 1) s.zoneTick = 0, hurt(s, 6);
   }
   if (clock > dropAt) {
-    dropAt += 30;
+    dropAt = Infinity; // one drop per match
     callAirdrop(rand(-zone, zone) * 0.5, rand(-zone, zone) * 0.5);
   }
   for (const l of loot) if (l.air && l.g.position.y > 0) {
@@ -1777,7 +1790,7 @@ function hud() {
 }
 
 /* ---------- Main loop ---------- */
-let boom = 6, farCur = 200, fogMul = 1, detail = 0, due = 0, frames = 0, since = 0, hudTick = 0;
+let boom = 6, farCur = 200, fogMul = 2.4, detail = 0, due = 0, frames = 0, since = 0, hudTick = 0;
 const _head = new THREE.Vector3(), _to = new THREE.Vector3();
 function think(b, dt) {
   b.acc = (b.acc || 0) + dt;
@@ -2268,7 +2281,9 @@ function popDamage(s, amount, head) {
   popPoint.set(s.x, s.y + 2.2, s.z).project(camera);
   if (popPoint.z > 1) return;
   const el = pops[popIndex++ % pops.length];
-  el.textContent = (head ? '💀 -' : '-') + Math.round(amount);
+  el.textContent = '-' + Math.round(amount);
+  el.style.fontSize = head ? '42px' : '22px';
+  if (head && performance.now() > headVoiceAt) headVoiceAt = performance.now() + 3000, playVoice('headshot');
   el.style.left = (popPoint.x + 1) / 2 * innerWidth + rand(-25, 25) + 'px';
   el.style.top = (1 - popPoint.y) / 2 * innerHeight + rand(-10, 10) + 'px';
   el.className = '';
@@ -2282,7 +2297,7 @@ function announce() {
   roundKills++;
   chain = performance.now() - lastKill < 10000 ? chain + 1 : 1;
   lastKill = performance.now();
-  const text = mode === 'cs' && roundKills === 4 ? 'পুরাই আগুন! ACE' : chain > 1 ? ['DOUBLE KILL!', 'TRIPLE KILL!', 'BOOYAH MAMA!'][Math.min(chain, 4) - 2] : headHit || (mode === 'duel' && me.lastHead) ? 'HEADSHOT MAMA!' : firstBlood ? '' : 'ফার্স্ট ব্লাড!';
+  const text = mode === 'cs' && roundKills === 4 ? 'পুরাই আগুন! ACE' : chain > 1 ? ['DOUBLE KILL!', 'TRIPLE KILL!', 'RAMPAGE!', 'BOOYAH MAMA!'][Math.min(chain, 5) - 2] : headHit || (mode === 'duel' && me.lastHead) ? 'HEADSHOT MAMA!' : firstBlood ? '' : 'ফার্স্ট ব্লাড!';
   firstBlood = true;
   if (!text) return;
   $('banner').textContent = text;
@@ -2291,6 +2306,8 @@ function announce() {
   $('banner').hidden = false;
   clearTimeout(bannerTimer);
   bannerTimer = setTimeout(() => { $('banner').hidden = true; }, 2200);
+  $('banner').animate?.([{ filter: 'brightness(1)' }, { filter: 'brightness(1.5) drop-shadow(0 0 14px #ff6d00)' }], { duration: 320, iterations: 6, direction: 'alternate' });
+  if (chain > 1) playVoice(chain === 2 ? 'double' : chain < 5 ? 'triple' : 'booyah');
   beep(400, 1000, 0.4, 'square', 0.15);
 }
 const mates = s => bots.concat(me).filter(o => o !== s && o.team === s.team && o.alive && !o.down);
@@ -2408,8 +2425,8 @@ const shells = Array.from({ length: 6 }, () => {
 function bomb(x, z) {
   blast.set(x, 0.5, z);
   burst(blast, 0xff8a00, 20, 0.4, 4, 8);
-  boomAt(x, z);
   const d = Math.hypot(me.x - x, me.z - z);
+  boomAt(x, z, 45, 0.5);
   if (d < 40) shake = Math.max(shake, 1 - d / 40);
   for (const s of bots.concat(me)) if (s.alive && s.landed && Math.hypot(s.x - x, s.z - z) < 6) hurt(s, 35, { name: 'Red Zone' });
 }
@@ -2431,7 +2448,7 @@ function extras(dt) {
   }
   if (mode === 'train') trainTick(dt);
   if (mode !== 'br' || state !== 'play') return;
-  if (!red && redCount < 2 && zone > 40 && (redNext -= dt) <= 0) {
+  if (!red && redCount < redMax && zone > 40 && (redNext -= dt) <= 0) {
     redCount++;
     const a = rand(0, 6.3), r = rand(0, zone * 0.7);
     red = { x: Math.sin(a) * r, z: Math.cos(a) * r, t: 0, acc: 0 };
@@ -2440,13 +2457,13 @@ function extras(dt) {
   if (red) {
     red.t += dt;
     if (red.t < 6) { if (Math.floor(red.t) !== Math.floor(red.t - dt) && Math.hypot(me.x - red.x, me.z - red.z) < 60) beep(500 + red.t * 80, 800, 0.2, 'square', 0.04); }
-    else if (red.t < 16 && (red.acc += dt) > 0.4) {
+    else if (red.t < 16 && (red.acc += dt) > 0.9) {
       red.acc = 0;
       const s = shells.find(q => !q.m.visible);
       if (s) Object.assign(s, { x: red.x + rand(-22, 22), z: red.z + rand(-22, 22), t: 1 }), s.m.visible = true;
     } else if (red.t >= 16 && !shells.some(q => q.m.visible)) {
       red = null;
-      redNext = rand(100, 140);
+      redNext = rand(150, 210);
     }
   }
   for (const s of shells) if (s.m.visible) {
@@ -2541,9 +2558,9 @@ let gunMat = mats[0x2a2d33];
 /* ---------- v2: weather, Luck Royale, missions, training, HUD editor, quick chat ---------- */
 const sunOff = new THREE.Vector3(30, 60, 20), skyU = sky.material.uniforms, tmpC = new THREE.Color(), tmpV = new THREE.Vector3();
 const weathers = {
-  noon: { top: 0x1560c8, hor: 0xbfd8ee, sc: 0xfff2d0, dir: [20, 90, 15], light: 0xfff3d6, power: 2.8, hemi: 0xbfdcff, gc: 0x4a5a78, fog: 0x9fc2e4, mul: 1, exp: 1.0, wet: 0, lamp: 0, mist: 0, name: 'Sunny Noon' },
-  sunset: { top: 0x2b3a8a, hor: 0xf4a259, sc: 0xffa040, dir: [90, 22, 30], light: 0xff9a4d, power: 2.2, hemi: 0xffc9a0, gc: 0x4b3a5a, fog: 0xe8b48a, mul: 0.9, exp: 1.1, wet: 0, lamp: 0.6, mist: 0, name: 'Golden Sunset' },
-  mist: { top: 0x7f93a6, hor: 0xcfd8de, sc: 0xdde6f0, dir: [30, 40, 20], light: 0xdde6f0, power: 1.4, hemi: 0xdfe8f0, gc: 0x5a6a7a, fog: 0xa9bccb, mul: 0.85, exp: 1.0, wet: 0.15, lamp: 0.3, mist: 0, name: 'Cloudy Morning' },
+  noon: { top: 0x1560c8, hor: 0xbfd8ee, sc: 0xfff2d0, dir: [20, 90, 15], light: 0xfff3d6, power: 2.8, hemi: 0xbfdcff, gc: 0x4a5a78, fog: 0x9fc2e4, mul: 2.4, exp: 1.0, wet: 0, lamp: 0, mist: 0, name: 'Sunny Noon' },
+  sunset: { top: 0x2b3a8a, hor: 0xf4a259, sc: 0xffa040, dir: [90, 22, 30], light: 0xff9a4d, power: 2.2, hemi: 0xffc9a0, gc: 0x4b3a5a, fog: 0xe8b48a, mul: 1.8, exp: 1.1, wet: 0, lamp: 0.6, mist: 0, name: 'Golden Sunset' },
+  mist: { top: 0x7f93a6, hor: 0xcfd8de, sc: 0xdde6f0, dir: [30, 40, 20], light: 0xdde6f0, power: 1.4, hemi: 0xdfe8f0, gc: 0x5a6a7a, fog: 0x93aec8, mul: 1.6, exp: 1.0, wet: 0.15, lamp: 0.3, mist: 0, name: 'Cloudy Morning' },
   rain: { top: 0x0b1426, hor: 0x2a3a52, sc: 0x9fb4e0, dir: [-20, 50, 10], light: 0x8fa8d8, power: 0.6, hemi: 0x3b4c6b, gc: 0x1a2030, fog: 0x1d2838, mul: 0.55, exp: 0.95, wet: 1, lamp: 1, mist: 0.12, rain: true, name: 'Rainy Night' }
 };
 let wx = weathers.noon;
@@ -2761,8 +2778,7 @@ function say(i, mine = true, who = 'Friend') {
   clearTimeout(sayTimer);
   sayTimer = setTimeout(() => { $('saybar').hidden = true; }, 2500);
   beep(1300, 1300, 0.06, 'square', 0.08);
-  if (i === 1) playVoice('behind');
-  if (i === 2) playVoice('headshot');
+  playVoice(['rush', 'behind', 'headshot', 'revive', 'bomb', 'tea'][i]);
   setTimeout(() => beep(900, 900, 0.08, 'square', 0.08), 90);
   if (!mine) return;
   if (i === 1) {
@@ -3976,6 +3992,7 @@ function callAirdrop(x, z) {
   scene.add(craft);
   flight = { craft, x, z, start: clock, dropped: false, engine: engineSound() };
   feed('🔴 কার্গো প্লেন আসছে! AWM + Vest Lv.3 + Medkit');
+  playVoice('airdrop');
 }
 function dropCrate(x, z) {
   addLoot(x, z, 'air');
@@ -4168,7 +4185,7 @@ if (hiGfx) {
   // haze takes the live fog colour, so sunset, noon and rain all change the distance
   scenery.add(new THREE.Mesh(geo, new THREE.ShaderMaterial({ vertexColors: true, side: THREE.DoubleSide, uniforms: { haze: { value: scene.fog.color } },
     vertexShader: 'varying vec3 c;varying float h;void main(){c=color;h=position.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: 'uniform vec3 haze;varying vec3 c;varying float h;void main(){gl_FragColor=vec4(mix(c,haze,clamp(.6-h/70.,.15,.6)),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' })));
+    fragmentShader: 'uniform vec3 haze;varying vec3 c;varying float h;void main(){gl_FragColor=vec4(mix(c,haze,clamp(.3-h/140.,.05,.3)),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' })));
 }
 // layered soft clouds: many camera-facing puffs in one draw call
 const cloudMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { lit: { value: new THREE.Color(0xfff1dc) }, shade: { value: sky.material.uniforms.hor.value } },
