@@ -199,9 +199,26 @@ function box(w, h, d, color, x, y, z, parent, shadow) {
 const solids = [], walls = [], homes = [];
 function solid(w, h, d, color, x, y, z) {
   const m = box(w, h, d, color, x, y, z);
+  if (hiGfx && !m.material.transparent && Math.min(w, h, d) > 0.25) m.geometry = roundedBox(w, h, d), m.scale.set(1, 1, 1);
   solids.push(m);
   walls.push({ x, z, w: w / 2, d: d / 2, m, y0: y - h / 2, y1: y + h / 2 });
   return m;
+}
+function roundedBox(w, h, d) {
+  const cache = roundedBox.cache || (roundedBox.cache = {}), key = w + ',' + h + ',' + d;
+  if (cache[key]) return cache[key];
+  const b = 0.09, x = w / 2 - b, y = h / 2 - b, s = new THREE.Shape();
+  s.moveTo(-x, -y); s.lineTo(x, -y); s.lineTo(x, y); s.lineTo(-x, y); s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, { depth: d - 2 * b, bevelThickness: b, bevelSize: b, bevelSegments: 1 }).translate(0, 0, b - d / 2);
+  // box-style UVs so textures keep the same scale
+  const p = geo.attributes.position, n = geo.attributes.normal, uv = geo.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
+    if (ax >= ay && ax >= az) uv.setXY(i, p.getZ(i) / d + 0.5, p.getY(i) / h + 0.5);
+    else if (ay >= az) uv.setXY(i, p.getX(i) / w + 0.5, p.getZ(i) / d + 0.5);
+    else uv.setXY(i, p.getX(i) / w + 0.5, p.getY(i) / h + 0.5);
+  }
+  return cache[key] = geo;
 }
 function ground(radius, y, color) {
   const geo = new THREE.CircleGeometry(radius, 64);
@@ -452,6 +469,13 @@ const looks = { [0x006a4e]: [0xd81f3c, 0x8fd8ff], [0x101214]: [0x3a3f48, 0xff334
 const lookOf = c => looks[c] || [0x2f3527, 0x66b8d8];
 const visors = {};
 const visorFor = c => visors[c] || (visors[c] = Object.assign(visorMat.clone(), { color: new THREE.Color(c), emissive: new THREE.Color(c).multiplyScalar(0.25) }));
+const gearColors = [0x3c4434, 0x55492f, 0x2b3038, 0x4d5637], pantsColors = [0x394250, 0x4b5320, 0x5c5346, 0x2f3b46];
+const pill = (r, l) => cached('c' + [r, l], () => capsule(r, l));
+const folded = profile => cached('f' + profile, () => {
+  const points = new THREE.SplineCurve(profile.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(hiGfx ? 20 : 8);
+  points.forEach((q, i) => { q.x = Math.max(0.006, q.x * (1 + (hiGfx && i > 2 && i < points.length - 3 ? Math.sin(i * 2.6) * 0.035 : 0))); });
+  return new THREE.LatheGeometry(points, SEG);
+});
 function setSkin(s, c) {
   const [accent, visor] = lookOf(c);
   s.g.traverse(o => {
@@ -464,7 +488,8 @@ function setSkin(s, c) {
 }
 function soldier(skin, name) {
   const g = new THREE.Group(), body = new THREE.Group(), [ac2, vc] = lookOf(skin);
-  const dark = 0x22262b, gear = 0x3c4434, face = 0xd6a27c, pants = 0x394250, steel = 0x2a2d33;
+  const you = name === 'You', any = list => you ? list[0] : list[Math.random() * list.length | 0];
+  const dark = 0x22262b, gear = any(gearColors), face = 0xd6a27c, pants = any(pantsColors), steel = 0x2a2d33;
   g.add(body);
   const add = (geo, color, x, y, z, parent, sx = 1, sy = 1, sz = 1, part) => {
     const m = mesh(geo, color, x, y, z, parent);
@@ -476,7 +501,7 @@ function soldier(skin, name) {
   const trim = (geo, x, y, z, p, sx, sy, sz) => add(geo, ac2, x, y, z, p, sx, sy, sz, 'accent');
   const ball = (color, r, x, y, z, p, sx = 1, sy = 1, sz = 1) => add(sphere, color, x, y, z, p, r * sx, r * sy, r * sz);
   // torso, hips, vest
-  jersey(lathe([[0.01, 0], [0.2, 0.02], [0.19, 0.18], [0.25, 0.36], [0.29, 0.52], [0.24, 0.63], [0.09, 0.7]]), 0, 1.02, 0, body, 1, 1, 0.68);
+  jersey(folded([[0.02, 0], [0.19, 0.03], [0.175, 0.18], [0.25, 0.38], [0.305, 0.53], [0.25, 0.64], [0.08, 0.7]]), 0, 1.02, 0, body, 1, 1, 0.68);
   add(lathe([[0.01, -0.14], [0.17, -0.1], [0.22, 0.03], [0.2, 0.12]]), pants, 0, 0.99, 0, body, 1, 1, 0.72);
   add(plate(0.46, 0.36, 0.1), gear, 0, 1.43, 0.17, body);
   add(plate(0.44, 0.42, 0.09), gear, 0, 1.41, -0.17, body);
@@ -491,7 +516,7 @@ function soldier(skin, name) {
   add(plate(0.36, 0.42, 0.18), 0x5a4a30, 0, 0, 0, bag);
   add(plate(0.28, 0.16, 0.08), 0x4a3c26, 0, -0.09, -0.11, bag);
   for (const x of [-0.23, 0.23]) add(plate(0.1, 0.24, 0.13), 0x4a3c26, x, -0.07, 0, bag2);
-  add(capsule(0.07, 0.3), gear, 0, 0.27, -0.02, bag2).rotation.z = Math.PI / 2;
+  add(pill(0.07, 0.3), gear, 0, 0.27, -0.02, bag2).rotation.z = Math.PI / 2;
   for (const x of [-0.14, 0.14]) add(plate(0.04, 0.5, 0.04), 0xd4af37, x, 0.02, -0.11, bag3);
   add(plate(0.34, 0.05, 0.06), 0xd4af37, 0, 0.18, -0.11, bag3);
   add(taper(0.008, 0.012, 0.45), dark, 0.17, 0.42, -0.04, bag3);
@@ -499,7 +524,7 @@ function soldier(skin, name) {
   body.add(bag);
   // head: face, goggles, bandana, helmet
   const headBits = [
-    add(capsule(0.085, 0.08), face, 0, 1.75, 0, body),
+    add(pill(0.092, 0.08), face, 0, 1.75, 0, body),
     ball(face, 0.175, 0, 1.91, 0, body, 0.95, 1.1, 1),
     trim(lathe([[0.07, -0.08], [0.15, -0.05], [0.178, 0.03], [0.17, 0.04]]), 0, 1.855, 0.008, body),
     add(plate(0.28, 0.045, 0.02), dark, 0, 1.955, 0.158, body),
@@ -509,27 +534,53 @@ function soldier(skin, name) {
   ];
   const helmet = add(dome, helmetMat(gear), 0, 1.99, -0.01, body, 0.225, 0.2, 0.24);
   headBits.push(helmet, trim(plate(0.07, 0.04, 0.3), 0, 2.185, -0.01, body));
+  if (!you && Math.random() < 0.25) {
+    helmet.scale.set(0.2, 0.13, 0.22);
+    headBits.push(add(plate(0.22, 0.025, 0.14), gear, 0, 2.005, 0.24, body));
+  }
+  headBits.push(ball(0x241a14, 0.17, 0, 1.93, -0.035, body, 0.98, 1.02, 0.96));
+  if (hiGfx) {
+    const chin = add(cached('chin', () => new THREE.TorusGeometry(0.17, 0.011, 4, 18, Math.PI)), dark, 0, 1.93, 0.035, body);
+    chin.rotation.z = Math.PI;
+    headBits.push(chin, add(plate(0.075, 0.06, 0.035), dark, 0, 2.085, 0.215, body));
+    for (const x of [-0.2, 0.2]) headBits.push(add(plate(0.025, 0.035, 0.2), dark, x, 2.03, 0, body));
+    // collar, shoulder straps and chest strap
+    add(cached('collar', () => new THREE.TorusGeometry(0.105, 0.028, 6, 16)), gear, 0, 1.7, 0, body).rotation.x = Math.PI / 2;
+    for (const x of [-0.14, 0.14]) add(plate(0.055, 0.34, 0.025), dark, x, 1.5, 0.23, body).rotation.z = x * 0.9;
+    add(plate(0.42, 0.035, 0.025), dark, 0, 1.36, 0.235, body);
+  }
   headBits.forEach(m => { m.userData.head = true; });
+  // head on its own pivot so it can sway, scaled to adult proportions
+  const neck = new THREE.Group();
+  neck.position.y = 1.75;
+  neck.scale.setScalar(0.88);
+  headBits.forEach(m => { m.position.y -= 1.75; neck.add(m); });
+  body.add(neck);
   // two-bone limbs
   const limb = (x, y, len, isLeg) => {
     const top = new THREE.Group(), joint = new THREE.Group(), side = Math.sign(x);
     top.position.set(x, y, 0);
     joint.position.y = -len;
     if (isLeg) {
-      add(lathe([[0.01, -0.47], [0.08, -0.45], [0.095, -0.3], [0.122, -0.12], [0.11, 0], [0.01, 0.05]]), pants, 0, 0, 0, top);
-      add(lathe([[0.055, -0.4], [0.068, -0.3], [0.098, -0.14], [0.08, 0], [0.01, 0.04]]), pants, 0, 0, 0, joint);
+      add(folded([[0.01, -0.47], [0.08, -0.45], [0.095, -0.3], [0.122, -0.12], [0.11, 0], [0.01, 0.05]]), pants, 0, 0, 0, top);
+      add(folded([[0.055, -0.4], [0.068, -0.3], [0.098, -0.14], [0.08, 0], [0.01, 0.04]]), pants, 0, 0, 0, joint);
       trim(plate(0.12, 0.13, 0.07), 0, -0.01, 0.075, joint);
       add(lathe([[0.075, -0.1], [0.085, 0], [0.07, 0.1]]), dark, 0, -0.36, 0, joint);
       add(plate(0.15, 0.11, 0.3), dark, 0, -0.44, 0.06, joint);
       add(plate(0.16, 0.04, 0.32), 0x0f0f10, 0, -0.49, 0.06, joint);
       add(plate(0.06, 0.19, 0.14), gear, side * 0.12, -0.2, 0, top);
+      if (hiGfx) add(folded([[0.118, -0.02], [0.126, 0.01], [0.118, 0.04]]), dark, 0, -0.22, 0, top);
     } else {
-      jersey(lathe([[0.01, -0.39], [0.065, -0.36], [0.08, -0.2], [0.09, -0.07], [0.075, 0.02], [0.01, 0.06]]), 0, 0, 0, top);
+      jersey(folded([[0.01, -0.39], [0.065, -0.36], [0.08, -0.2], [0.09, -0.07], [0.075, 0.02], [0.01, 0.06]]), 0, 0, 0, top);
       trim(dome, side * 0.015, 0, 0, top, 0.125, 0.11, 0.135);
       add(lathe([[0.045, -0.31], [0.058, -0.2], [0.072, -0.05], [0.065, 0.02], [0.01, 0.04]]), face, 0, 0, 0, joint);
       add(lathe([[0.053, -0.31], [0.058, -0.22]]), dark, 0, 0, 0, joint);
       ball(dark, 0.06, 0, -0.37, 0, joint, 0.9, 1.15, 1);
-      add(capsule(0.022, 0.05), dark, -side * 0.05, -0.36, 0.035, joint);
+      if (hiGfx) {
+        for (const k of [-0.034, 0, 0.034]) add(pill(0.017, 0.045), dark, k, -0.425, 0.028, joint).rotation.x = -0.9;
+        trim(plate(0.1, 0.11, 0.05), 0, -0.025, -0.062, joint);
+      }
+      add(pill(0.022, 0.05), dark, -side * 0.05, -0.36, 0.035, joint);
     }
     top.add(joint);
     body.add(top);
@@ -561,12 +612,13 @@ function soldier(skin, name) {
   g.add(chute);
   chute.visible = gun.visible = false;
   scene.add(g);
-  const s = { bag, bag2, bag3, fall: 0, gesture: 0, inspect: 0, helmet, gun, clip, chute, skin, landed: true, path: [], stuck: 0, recoil: 0, g, body, legs, arms, name, x: 0, y: 0, z: 0, yaw: 0, hp: 100, shield: 0, cool: 0, alive: true, walk: 0, idle: rand(0, 6) };
+  if (!you) g.scale.setScalar(rand(0.95, 1.06));
+  const s = { neck, bag, bag2, bag3, fall: 0, gesture: 0, inspect: 0, helmet, gun, clip, chute, skin, landed: true, path: [], stuck: 0, recoil: 0, g, body, legs, arms, name, x: 0, y: 0, z: 0, yaw: 0, hp: 100, shield: 0, cool: 0, alive: true, walk: 0, idle: rand(0, 6) };
   g.traverse(o => { o.userData.owner = s; });
   const groups = [];
   body.traverse(o => { if (o.isGroup) groups.push(o); });
   groups.forEach(p => bake(p.children.filter(o => o.isMesh && o !== helmet), p));
-  s.lod = mesh(capsule(0.35, 1.1), skin, 0, 1, 0, g, false);
+  s.lod = mesh(pill(0.35, 1.1), skin, 0, 1, 0, g, false);
   s.lod.userData.part = 'skin';
   s.blob = mesh(blobGeo, blobMat, 0, 0.05, 0, g, false);
   s.lod.visible = false;
@@ -592,7 +644,15 @@ function reach2(arm, target, side) {
 }
 function animate(s, moving, dt, crouched) {
   const mine = s === me, run = mine ? sprint : moving && !s.down, sliding = mine && slide.t > 0;
-  s.walk += dt * (moving ? (s.down ? 5 : run ? 12.5 : crouched ? 8 : 10) : 0);
+  const dx = s.x - (s.px ?? s.x), dz = s.z - (s.pz ?? s.z), gone = Math.hypot(dx, dz);
+  s.px = s.x;
+  s.pz = s.z;
+  if (gone > 0.001 && gone < 2) {
+    s.fwd = (dx * Math.sin(s.yaw) + dz * Math.cos(s.yaw)) / gone;
+    s.side = (dx * Math.cos(s.yaw) - dz * Math.sin(s.yaw)) / gone;
+  }
+  // network players move in steps, so the phase also has a minimum and maximum speed
+  if (moving) s.walk += s.down ? dt * 5 : clamp((gone < 2 ? gone : 0) * (crouched ? 3.6 : 2.6), dt * 5, dt * 16);
   s.idle += dt;
   s.recoil = Math.max(0, s.recoil - dt);
   s.blend = (s.blend || 0) + ((moving ? 1 : 0) - (s.blend || 0)) * Math.min(1, dt * 10);
@@ -600,22 +660,24 @@ function animate(s, moving, dt, crouched) {
   const gliding = s.chute.visible, air = !gliding && s.y - groundAt(s) > 0.25, dive = gliding && s.y > 35;
   s.chute.children.forEach(c => { c.visible = !dive; });
   // target pose: lean, drop, then [thigh, knee] per leg
-  let lean2 = moving ? (run ? 0.26 : 0.1) : 0.02, drop = moving ? Math.abs(Math.cos(s.walk)) * 0.05 : 0, z = 0;
-  let pose = [0, 1].map(i => { const k = i ? -1 : 1; return [stride * k, Math.max(0, -Math.cos(s.walk) * k) * (run ? 1.6 : 1.1) * s.blend + 0.06]; });
+  let lean2 = moving ? (run ? 0.26 : 0.1) : 0.02, drop = moving ? Math.abs(Math.cos(s.walk)) * 0.075 - 0.045 : 0, z = 0;
+  const fwd = s.fwd ?? 1, side = s.side ?? 0, reachF = (fwd < 0 ? -1 : 1) * Math.max(0.3, Math.abs(fwd));
+  let pose = [0, 1].map(i => { const k = i ? -1 : 1; return [stride * k * reachF, Math.max(0, -Math.cos(s.walk) * k) * (run ? 1.6 : 1.1) * s.blend + 0.06]; });
   if (dive) lean2 = 1.25, drop = 0.2, pose = [[0.25, 0.8], [0.15, 0.9]];
   else if (gliding) lean2 = 0.1 + Math.sin(s.idle * 2) * 0.08, pose = [[-0.5, 0.8], [-0.15, 0.5]];
   else if (s.prone) lean2 = 1.45, drop = 0.2, z = -0.9, pose = [0, 1].map(i => [s.down ? (i ? -sin : sin) * 0.5 : 0.03, s.down ? Math.max(0, i ? sin : -sin) * 1.2 : 0.1]);
   else if (sliding) lean2 = -0.5, drop = -0.55, pose = [[-1, 0.15], [-0.2, 2]];
   else if (air) pose = [[-1, 1.5], [-0.3, 0.9]];
   else if (crouched) lean2 = 0.2, drop = -0.36, pose = pose.map(([t, k], i) => [-1.2 + t * 0.4, 1.9 + k * 0.2]);
+  else if (!moving) lean2 = 0.06, drop = -0.035, pose = [[-0.22, 0.3], [0.13, 0.13]];   // ready stance
   const ease = Math.min(1, dt * 14);
   s.lean2 = (s.lean2 || 0) + (lean2 - (s.lean2 || 0)) * ease;
   s.drop = (s.drop || 0) + (drop - (s.drop || 0)) * ease;
-  s.body.rotation.set(s.lean2 - s.recoil * 0.5, s.blend * sin * 0.07 + (s.down ? sin * 0.15 : 0), mine ? -lean * 0.3 : 0);
+  s.body.rotation.set(s.lean2 - s.recoil * 0.5, s.blend * sin * 0.1 + (s.down ? sin * 0.15 : 0) + (1 - s.blend) * 0.14, (mine ? -lean * 0.3 : 0) + s.blend * sin * 0.035);
   s.body.position.set(0, s.drop + Math.sin(s.idle * 2.2) * 0.006, z);
   s.legs.forEach((leg, i) => {
     leg.rotation.x += (pose[i][0] - (s.prone || gliding || sliding || air ? 0 : s.body.rotation.x) - leg.rotation.x) * ease;
-    leg.rotation.z = (i ? 1 : -1) * (dive ? 0.35 : s.prone ? 0.18 : 0.02);
+    leg.rotation.z = (i ? 1 : -1) * (dive ? 0.35 : s.prone ? 0.18 : 0.03 + (1 - s.blend) * 0.05) + side * sin * (i ? -0.3 : 0.3) * s.blend;
     leg.joint.rotation.x += (pose[i][1] - leg.joint.rotation.x) * ease;
   });
   if (s.gesture > 0) s.gesture -= dt;
@@ -631,6 +693,14 @@ function animate(s, moving, dt, crouched) {
   s.gun.rotation.set(aim - s.body.rotation.x - s.recoil * 1.6 - (reload ? 0.25 : 0), look2 * 0.9, swap * 0.6 + look2 * Math.sin(s.inspect * 4) * 0.8);
   s.clip.position.set(0, -swap * 0.35, 0);
   s.clip.visible = !gliding && !s.down && !(reload > 0.35 && reload < 0.55);
+  const breath = Math.sin(s.idle * 2.1), calm = 1 - s.blend;
+  s.neck.position.y = 1.75 + breath * 0.006;
+  s.neck.rotation.set(-s.lean2 * 0.5, -s.body.rotation.y + Math.sin(s.idle * 0.7) * 0.12 * calm, 0);
+  s.arms.forEach(a => { a.position.y = 1.6 + breath * 0.009 * calm; });
+  s.gun.rotation.y -= s.body.rotation.y;
+  s.gun.position.x += Math.sin(s.walk) * 0.012 * s.blend;
+  s.gun.position.y += Math.cos(s.walk * 2) * 0.014 * s.blend + breath * 0.007 * calm;
+  if (!mine && !s.remote && !s.tgt) s.gun.rotation.x += 0.3;   // bots lower the rifle until they spot someone
   s.arms.forEach((a, i) => {
     const side = i ? 1 : -1;
     if (armed) {
@@ -670,7 +740,7 @@ function animate(s, moving, dt, crouched) {
     }
   }
   s.g.position.set(s.x, s.y, s.z);
-  s.blob.visible = !renderer.shadowMap.enabled && !s.chute.visible;
+  s.blob.visible = !s.chute.visible && !air;
   s.g.rotation.y = s.yaw;
 }
 
@@ -4256,6 +4326,53 @@ const fader = document.body.appendChild(document.createElement('div'));
 fader.style.cssText = 'position:fixed;inset:0;background:#05070d;opacity:0;pointer-events:none;z-index:4';
 function fadeIn(seconds) {
   fader.animate([{ opacity: 1 }, { opacity: 0 }], { duration: seconds * 1000, easing: 'ease-in' });
+}
+
+/* ---------- Realism: fabric, leather, skin, soft contact shadows ---------- */
+{
+  const soft = canvasTex(64, '#000', (x, n) => {
+    const g = x.createRadialGradient(n / 2, n / 2, 2, n / 2, n / 2, n / 2);
+    g.addColorStop(0, '#fff');
+    g.addColorStop(0.5, '#999');
+    g.addColorStop(1, '#000');
+    x.fillStyle = g;
+    x.fillRect(0, 0, n, n);
+  }, 1, false);
+  blobMat.alphaMap = soft;
+  blobMat.opacity = 0.6;
+  blobMat.needsUpdate = true;
+  // one instanced draw call grounds every tree, crate and barrier
+  const props = walls.filter(w => (w.y0 ?? 0) < 0.3 && w.w < 3 && w.d < 3);
+  const shade = new THREE.InstancedMesh(blobGeo, blobMat, props.length), at = new THREE.Object3D();
+  props.forEach((w, i) => {
+    at.position.set(w.x, 0.06, w.z);
+    at.scale.set((w.w * 2 + 0.9) / 1.1, 1, (w.d * 2 + 0.9) / 1.1);
+    at.updateMatrix();
+    shade.setMatrixAt(i, at.matrix);
+  });
+  shade.raycast = () => {};
+  scene.add(shade);
+}
+if (hiGfx) {
+  const weave = normalTex((x, n) => {
+    for (let i = 0; i < n; i += 6) x.fillStyle = '#b8b8b8', x.fillRect(i, 0, 3, n), x.fillStyle = '#4448', x.fillRect(0, i, n, 3);
+  }, 5, 1.4);
+  const grain = normalTex((x, n) => speckle(x, n, 1800, ['#aaa', '#555'], 5, 5), 3, 1.6);
+  const threads = canvasTex(128, '#fff', (x, n) => speckle(x, n, 2600, ['#d6d6d6', '#ececec', '#c8c8c8'], 2, 2), 4);
+  const skinTone = canvasTex(128, '#fff', (x, n) => speckle(x, n, 260, ['#f4d9cc33', '#d9a89033', '#fff4ea44'], 9, 9), 1);
+  const dress = (color, props) => {
+    const m = mat(color);
+    if (!m.isMeshStandardMaterial) return;
+    Object.assign(m, props);
+    m.bumpMap = null;
+    m.needsUpdate = true;
+  };
+  for (const c of [...skins, 0x006a4e, 0x101214, 0xffc107, 0x1de9b6, ...gearColors, ...pantsColors]) {
+    const m = mat(c);
+    dress(c, { normalMap: weave, roughness: Math.min(m.roughness ?? 0.85, 0.85), map: m.map || threads });
+  }
+  for (const c of [0x22262b, 0x0f0f10, 0x6b4226]) dress(c, { normalMap: grain, roughness: 0.62, metalness: 0.08 });
+  dress(0xd6a27c, { map: skinTone, roughness: 0.58, emissive: new THREE.Color(0x1c0b06) });
 }
 
 frame();
