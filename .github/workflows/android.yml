@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -25,6 +28,10 @@ jobs:
           mkdir -p www
           cp index.html style.css game.js www/
           cp *.mp3 www/ 2>/dev/null || true
+          echo "VCODE=$(jq -r .versionCode version.json)" >> "$GITHUB_ENV"
+          VNAME=$(jq -r .versionName version.json)
+          echo "VNAME=$VNAME" >> "$GITHUB_ENV"
+          sed -i "s/const APP_VERSION = '[^']*'/const APP_VERSION = '$VNAME'/" www/game.js
 
       - name: Create Capacitor Android project
         run: |
@@ -188,13 +195,46 @@ jobs:
           }
           EOF
 
-      - name: Build debug APK
+      - name: Build signed release APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KS_PASS" ]; then
+            echo "::error::Add the KEYSTORE_BASE64 and KEYSTORE_PASSWORD repository secrets"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/dhaka.jks
+          sed -i "s/versionCode 1$/versionCode $VCODE/; s/versionName \"1.0\"/versionName \"$VNAME\"/" android/app/build.gradle
+          cat >> android/app/build.gradle <<'EOF'
+
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file('dhaka.jks')
+                      storePassword System.getenv('KS_PASS')
+                      keyAlias 'dhaka'
+                      keyPassword System.getenv('KS_PASS')
+                  }
+              }
+              buildTypes {
+                  release { signingConfig signingConfigs.release }
+              }
+          }
+          EOF
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/DhakaClash3D.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: dhaka-clash-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: DhakaClash3D
+          path: DhakaClash3D.apk
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "v$VNAME" DhakaClash3D.apk --clobber \
+            || gh release create "v$VNAME" DhakaClash3D.apk --title "Dhaka Clash 3D $VNAME" --notes "$(jq -r .notes version.json)" --latest
