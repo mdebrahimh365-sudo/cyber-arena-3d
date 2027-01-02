@@ -1,6 +1,7 @@
 {
-  "versionCode": 3,
-  "versionName": "1.3",
+  "versionCode": 4,
+  "versionName": "1.4",
   "apkUrl": "https://github.com/mdebrahimh365-sudo/cyber-arena-3d/releases/latest/download/DhakaClash3D.apk",
-  "notes": "New fixes & features Bangla voices, Airdrop & Red Zone fix"
+  "notes": "Smarter bots, better airdrop, hit direction indicator, new Booyah card and in-app updates",
+  "force": false
 }
