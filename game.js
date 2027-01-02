@@ -800,6 +800,7 @@ me.x = -300;
 let state = 'lobby', timer = 0, bots = [], loot = [], shields = [], clock = 0;
 let yaw = 0, pitch = 0.25, lobbySpin = 0.4, firing = false, scoped = false, crouch = false, vy = 0;
 let meds = 0, gloos = 0, kills = 0, reloading = 0, zone = 175, dropAt = rand(60, 90), sprint = false, slot = 2;
+const aceSet = new Set();
 let headshots = 0, matchPlace = 1, hitSrc = null, hitUntil = 0;
 // name, damage, delay, magazine, spread, pellets, length
 const guns = { mp40: ['MP40', 17, 0.065, 32, 0.026, 1, 0.65], m4: ['M416', 21, 0.09, 30, 0.013, 1, 1.05], ak: ['AKM', 24, 0.12, 30, 0.018, 1, 1], sg: ['M1887', 15, 0.8, 2, 0.06, 7, 0.75], awm: ['AWM', 90, 1.4, 5, 0.002, 1, 1.35] };
@@ -913,7 +914,7 @@ function hurt(s, amount, by) {
   if (mode === 'cs' && !s.down && mates(s).length) return knock(s, by);
   s.alive = s.down = false;
   s.fall = 1.2;
-  if (by === me) announce();
+  if (by === me) credit(s), announce();
   firstBlood = true;
   killFeed(by, s, by === me && !!(headHit || (mode === 'duel' && me.lastHead)));
   if (mode === 'train') {
@@ -1010,6 +1011,10 @@ css.textContent = `#hitarc,#headx{position:fixed;left:50%;top:50%;pointer-events
 #headx{width:54px;height:54px;margin:-27px 0 0 -27px}
 .kill.gold{border:1px solid #ffd54f;box-shadow:0 0 10px #ffb300,inset 0 0 8px #ffb30066}
 .kill.mine:not(.gold){box-shadow:0 0 8px #00e5ff}
+.kill.byreal{border-left:4px solid #ffd54f;background:#3a2a00cc}
+.kill.bybot{border-left:4px solid #8a8f98}
+.kill .real{color:#ffd54f}.kill .bot{color:#aab0b8}
+#banner.ace{color:#ffd54f;font-size:56px;text-shadow:0 0 12px #ffc400,0 0 32px #ff6d00}
 .kbadge{margin-left:4px;padding:0 5px;border-radius:8px;font:800 10px sans-serif;color:#221500;background:#ffd54f;box-shadow:0 0 8px #ffc400}`;
 document.head.appendChild(css);
 const overlay = html => { document.body.insertAdjacentHTML('beforeend', html); return document.body.lastElementChild; };
@@ -1111,7 +1116,6 @@ function shoot() {
     beep(2400, 1800, 0.18, 'square', 0.15);
     beep(3300, 3200, 0.3, 'triangle', 0.12);
     feed('HEADSHOT!');
-    playVoice('headshot');
   } else if (any) beep(1400, 900, 0.05, 'square');
 }
 function reload() {
@@ -1273,6 +1277,7 @@ function startBR() {
     b.x = 300 + rand(-18, 18);
     b.z = rand(-18, 18);
     b.team = i;
+    b.boss = i === 1;
     bots.push(b);
   }
 }
@@ -1357,7 +1362,8 @@ function movePlayer(dt) {
   me.yaw = yaw;
   if (state === 'drop') {
     const g = groundAt(me);
-    me.y = Math.max(g, me.y - 13 * dt);
+    me.y = Math.max(g, me.y - (me.y > 35 ? 24 : clamp(me.y * 0.5, 5, 13)) * dt); // free fall, open, soft landing
+    me.chute.visible = me.y <= 35;
     if (me.y === g) {
       state = 'play';
       me.chute.visible = false;
@@ -1498,8 +1504,11 @@ function brain(b) {
   }
   b.mx = b.mz = b.speed = 0;
   b.crouch = false;
-  const out = mode === 'br' && state === 'play' && Math.hypot(b.x, b.z) > zone * 0.88;
+  const next = zonePhases.find(p => clock < p[1]);
+  const out = mode === 'br' && state === 'play' && Math.hypot(b.x, b.z) > (next && clock > next[0] - 8 ? Math.min(zone * 0.88, next[2] * 0.9) : zone * 0.88);
+  b.outFor = out ? (b.outFor || 0) + 1 / 12 : 0;
   if (out) {
+    if (b.outFor > 12 && gap(b, me) > 70) b.x *= 0.98, b.z *= 0.98; // unseen stragglers cannot stay trapped
     if (b.healing > 0) b.healing = 0, b.meds++, b.prop.visible = false;
     goTo(b, { x: 0, z: 0 }, 6.6);
     if (t && b.los) {
@@ -2012,6 +2021,7 @@ function effects(dt) {
   sky.position.copy(camera.position);
   sky.material.uniforms.t.value = elapsed;
   drawHitDir();
+  tagStep();
   beaconMat.opacity = 0.25 + 0.4 * Math.abs(Math.sin(elapsed * 3));
   waves.offset.set(elapsed * 0.02, elapsed * 0.012);
   foam.material.opacity = 0.4 + Math.sin(elapsed * 1.8) * 0.25;
@@ -2337,10 +2347,11 @@ function announce() {
   roundKills++;
   chain = performance.now() - lastKill < 10000 ? chain + 1 : 1;
   lastKill = performance.now();
-  const text = mode === 'cs' && roundKills === 4 ? 'পুরাই আগুন! ACE' : chain > 1 ? ['DOUBLE KILL!', 'TRIPLE KILL!', 'RAMPAGE!', 'BOOYAH MAMA!'][Math.min(chain, 5) - 2] : headHit || (mode === 'duel' && me.lastHead) ? 'HEADSHOT MAMA!' : firstBlood ? '' : 'ফার্স্ট ব্লাড!';
+  const text = mode === 'cs' && aceSet.size === 4 ? 'ACE!' : chain > 1 ? ['DOUBLE KILL!', 'TRIPLE KILL!', 'RAMPAGE!', 'BOOYAH MAMA!'][Math.min(chain, 5) - 2] : headHit || (mode === 'duel' && me.lastHead) ? 'HEADSHOT MAMA!' : firstBlood ? '' : 'ফার্স্ট ব্লাড!';
   firstBlood = true;
   if (!text) return;
   $('banner').textContent = text;
+  $('banner').classList.toggle('ace', text === 'ACE!');
   $('banner').hidden = true;
   void $('banner').offsetWidth;
   $('banner').hidden = false;
@@ -2351,7 +2362,15 @@ function announce() {
   beep(400, 1000, 0.4, 'square', 0.15);
 }
 const mates = s => bots.concat(me).filter(o => o !== s && o.team === s.team && o.alive && !o.down);
+function credit(s) {
+  if (mode !== 'cs' || s.team === me.team || aceSet.has(s)) return;
+  aceSet.add(s);
+  cash = Math.min(9000, cash + 300);
+  $('cash').textContent = cash;
+  feed('+$300');
+}
 function knock(s, by) {
+  if (by === me) credit(s);
   Object.assign(s, { down: true, prone: true, hp: 60, reviving: 0 });
   if (s === me) firing = scoped = false, me.emote = me.skill = 0;
   feed(`${by ? by.name : 'Zone'} knocked ${s.name}`);
@@ -2441,6 +2460,39 @@ function winSlow() {
   if (slow > 0 || state === 'end') return;
   slow = 2;
   firing = false;
+}
+function tagStep() {
+  for (const b of bots) {
+    let t = b.tag;
+    if (!t) {
+      t = b.tag = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, fog: false }));
+      t.raycast = () => {};
+      t.scale.set(1.9, 0.475, 1);
+      b.g.add(t);
+      if (b.remote || b.boss) setSkin(b, b.remote ? 0x1de9b6 : 0xffc107), b.helmet.material = helmetMat(0xffc43d);
+    }
+    const mate = mode === 'cs' && b.team === me.team, down = mate && b.down;
+    t.visible = b.alive && (mate || gap(b, me) < 30);
+    if (!t.visible) continue;
+    t.material.depthTest = !mate; // only teammates show through walls
+    t.position.y = b.down || b.prone ? 1.2 : 2.55;
+    const text = down ? (b.reviving > 0 ? '✚ REVIVING ' : '✚ KNOCKED ') + b.name : `${b.remote ? '👑 [PRO]' : b.boss ? '[BOSS]' : '[BOT]'} ${b.name}`;
+    if (text === t.userData.text) continue;
+    t.userData.text = text;
+    const c = document.createElement('canvas'), x = c.getContext('2d');
+    c.width = 256;
+    c.height = 64;
+    x.font = '800 27px sans-serif';
+    x.textAlign = 'center';
+    x.lineWidth = 5;
+    x.strokeStyle = '#000c';
+    x.fillStyle = down ? '#ff5252' : b.remote ? '#00e5ff' : b.boss ? '#ffc43d' : '#aab0b8';
+    x.strokeText(text, 128, 42, 250);
+    x.fillText(text, 128, 42, 250);
+    t.material.map?.dispose();
+    t.material.map = new THREE.CanvasTexture(c);
+    t.material.needsUpdate = true;
+  }
 }
 function dmgArrow(by) {
   hitSrc = by;
@@ -2619,7 +2671,7 @@ function weatherTick(dt) {
   renderer.toneMappingExposure += (wx.exp - renderer.toneMappingExposure) * k;
   scene.fog.color.lerp(tmpC.set(wx.fog), k);
   fogMul += (wx.mul - fogMul) * k;
-  scene.fog.density = 0.9 / (farCur * 0.95 * fogMul);
+  scene.fog.density = (state === 'plane' || state === 'drop' ? 0.3 : 1) * 0.9 / (farCur * 0.95 * fogMul);
   skyFx(k, dt);
 }
 
@@ -3630,6 +3682,12 @@ function place(s, team, x, z) {
   animate(s, false, 0, false);
 }
 function startRound() {
+  try { voiceNow && (voiceNow.stop ? voiceNow.stop() : voiceNow.pause()); } catch (e) {}
+  aceSet.clear();
+  clearTimeout(bannerTimer);
+  $('banner').hidden = true;
+  hitSrc = null;
+  fadeIn(0.45);
   firstBlood = false;
   chain = roundKills = 0;
   me.prone = false;
@@ -3655,7 +3713,7 @@ function startRound() {
   });
   state = 'buy';
   timer = 10;
-  cash += 1500;
+  cash = Math.min(9000, cash + 1000);
   $('cash').textContent = cash;
   $('buy').hidden = false;
 }
@@ -3671,7 +3729,9 @@ function checkRound() {
   score[won ? 0 : 1]++;
   feed(won ? 'Round won' : 'Round lost');
   if (Math.max(...score) >= 4) return score[0] >= 4 ? winSlow() : finish(false);
-  if (won) cash += 500;
+  cash = Math.min(9000, cash + (won ? 1000 : 500));
+  $('cash').textContent = cash;
+  feed(`Round bonus +$${won ? 1000 : 500}`);
   state = 'round';
   timer = 3;
   firing = false;
@@ -3683,6 +3743,7 @@ function startArena(kind) {
   if (kind === 'cs') for (let i = 1; i < 8; i++) {
     const b = soldier(skins[i < 4 ? 2 : 1], botNames[nameAt++ % botNames.length]);
     b.team = i < 4 ? 0 : 1;
+    b.boss = i === 4;
     bots.push(b);
   }
   startRound();
@@ -4092,11 +4153,12 @@ setInterval(() => { if (!$('board').hidden && fbReady()) loadBoard(); }, 15000);
 
 /* ---------- Kill feed ---------- */
 function killFeed(by, victim, head) {
-  const nm = s => esc(s === me ? clanTag() + ($('name').value || 'You') : s.name);
+  const real = o => o === me || o.remote;
+  const nm = o => `<span class="${real(o) ? 'real' : 'bot'}">${real(o) ? '👑' : o.boss ? '[BOSS]' : '[BOT]'} ${esc(o === me ? clanTag() + ($('name').value || 'You') : o.name)}</span>`;
   const gunName = by && (by.used || (by === me ? '' : 'Fists'));
   const icon = d => `<i class="kico" style="--i:${uri(d).replace(/'/g, '%27').replace(/"/g, "'")}"></i>`;
   const row = document.createElement('div');
-  row.className = 'kill' + (by === me ? ' mine' : victim === me ? ' dead' : '');
+  row.className = 'kill' + (by === me ? ' mine' : victim === me ? ' dead' : '') + (by ? real(by) ? ' byreal' : ' bybot' : '');
   row.innerHTML = `<b>${by ? nm(by) : 'Blue Zone'}</b>${by ? icon(gunName ? icons.gun : icons.bomb) + `<small>${gunName || 'Explosive'}</small>` : ''}${head ? icon(icons.skull) : ''}<b>${nm(victim)}</b>`;
   const badge = t => row.insertAdjacentHTML('beforeend', `<span class="kbadge">${t}</span>`);
   if (head) row.classList.add('gold'), badge('★ HEADSHOT');
@@ -4493,7 +4555,7 @@ if (hiGfx) {
 frame();
 
 /* ---------- Update checker (silent when offline) ---------- */
-const APP_VERSION = '1.4'; // the build overwrites this from version.json
+const APP_VERSION = '1.5'; // the build overwrites this from version.json
 const VERSION_URL = 'https://raw.githubusercontent.com/mdebrahimh365-sudo/cyber-arena-3d/main/version.json';
 const newer = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }) > 0;
 fetch(VERSION_URL + '?t=' + Date.now(), { cache: 'no-store' })
@@ -4506,3 +4568,14 @@ fetch(VERSION_URL + '?t=' + Date.now(), { cache: 'no-store' })
     $('update').hidden = false;
   })
   .catch(() => {});
+
+/* ---------- Quick shop ---------- */
+$('buy').insertAdjacentHTML('beforeend', '<button id="qbuy">⚡ Quick Buy</button><button id="ready">▶ Ready</button>');
+$('qbuy').onclick = () => {
+  const tap = k => document.querySelector(`[data-buy="${k}"]`)?.click();
+  const best = ['awm', 'm4', 'ak', 'sg', 'mp40'].find(k => cash >= price[k]);
+  if (best) tap(best);
+  if (me.shield < 100) tap('vest');
+  tap('gloo');
+};
+$('ready').onclick = () => { if (state === 'buy' && !conn) timer = 0; };
