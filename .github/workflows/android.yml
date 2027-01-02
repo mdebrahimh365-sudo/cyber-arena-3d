@@ -32,6 +32,7 @@ jobs:
           VNAME=$(jq -r .versionName version.json)
           echo "VNAME=$VNAME" >> "$GITHUB_ENV"
           sed -i "s/const APP_VERSION = '[^']*'/const APP_VERSION = '$VNAME'/" www/game.js
+          sed -i "s/if (!v || !newer(v.versionName/if (window.Capacitor || !v || !newer(v.versionName/" www/game.js
 
       - name: Create Capacitor Android project
         run: |
@@ -120,9 +121,54 @@ jobs:
           EOF
           sed -i 's/<activity/<activity android:screenOrientation="sensorLandscape"/' $APP/AndroidManifest.xml
           sed -i 's/<application/<application android:hardwareAccelerated="true"/' $APP/AndroidManifest.xml
+          # In-app updater: install permission + FileProvider (Capacitor usually ships one already)
+          MF=$APP/AndroidManifest.xml
+          grep -q REQUEST_INSTALL_PACKAGES $MF || sed -i 's|<application|<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application|' $MF
+          if ! grep -q 'androidx.core.content.FileProvider' $MF; then
+            sed -i 's|</application>|<provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.fileprovider" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" /></provider>\n    </application>|' $MF
+          fi
+          mkdir -p $APP/res/xml
+          cat > $APP/res/xml/file_paths.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths xmlns:android="http://schemas.android.com/apk/res/android">
+              <cache-path name="updates" path="updates/" />
+          </paths>
+          EOF
           cat > $APP/java/com/dhakaclash/game/MainActivity.java <<'EOF'
           package com.dhakaclash.game;
 
+          import android.app.Dialog;
+          import android.content.Intent;
+          import android.content.pm.PackageInfo;
+          import android.content.res.ColorStateList;
+          import android.graphics.Color;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.ColorDrawable;
+          import android.graphics.drawable.GradientDrawable;
+          import android.net.Uri;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.provider.Settings;
+          import android.view.Gravity;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.ProgressBar;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+          import androidx.core.content.FileProvider;
+          import androidx.core.content.pm.PackageInfoCompat;
+          import java.io.ByteArrayOutputStream;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.IOException;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.util.Locale;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
+          import org.json.JSONObject;
           import android.os.Build;
           import android.os.Bundle;
           import android.view.View;
@@ -138,6 +184,247 @@ jobs:
 
           public class MainActivity extends BridgeActivity {
               private String insetsJs = "";
+
+              private static final String VERSION_URL = "https://raw.githubusercontent.com/mdebrahimh365-sudo/cyber-arena-3d/main/version.json";
+              private static final int GOLD = 0xFFFFC43D;
+              private final ExecutorService io = Executors.newSingleThreadExecutor();
+              private final Handler ui = new Handler(Looper.getMainLooper());
+              private Dialog dialog;
+              private ProgressBar bar;
+              private TextView status;
+              private Button action;
+              private File apk;
+              private volatile boolean cancelled;
+              private boolean checking, checked, waitingPermission;
+
+              private HttpURLConnection open(String url) throws IOException {
+                  HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                  c.setConnectTimeout(15000);
+                  c.setReadTimeout(20000);
+                  c.setUseCaches(false);
+                  c.setRequestProperty("Accept-Encoding", "identity");
+                  if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
+                  return c;
+              }
+
+              private File updateDir() {
+                  File d = new File(getCacheDir(), "updates");
+                  d.mkdirs();
+                  return d;
+              }
+
+              private void cleanUp(File keep) {
+                  File[] files = updateDir().listFiles();
+                  if (files != null) for (File f : files) if (!f.equals(keep)) f.delete();
+              }
+
+              // Rejects half-uploaded or stale releases: the APK must really be the advertised version
+              private boolean isValid(File f, long wanted) {
+                  PackageInfo p = f.exists() ? getPackageManager().getPackageArchiveInfo(f.getPath(), 0) : null;
+                  return p != null && getPackageName().equals(p.packageName) && PackageInfoCompat.getLongVersionCode(p) >= wanted;
+              }
+
+              // Offline at launch stays silent so the game is playable; it checks again on next resume
+              private void checkForUpdate() {
+                  if (checking || checked) return;
+                  checking = true;
+                  io.execute(() -> {
+                      try {
+                          ByteArrayOutputStream out = new ByteArrayOutputStream();
+                          try (InputStream in = open(VERSION_URL + "?t=" + System.currentTimeMillis()).getInputStream()) {
+                              byte[] buf = new byte[4096];
+                              for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                          }
+                          JSONObject v = new JSONObject(out.toString("UTF-8"));
+                          long wanted = v.getLong("versionCode");
+                          long mine = PackageInfoCompat.getLongVersionCode(getPackageManager().getPackageInfo(getPackageName(), 0));
+                          File target = new File(updateDir(), "DhakaClash3D-" + wanted + ".apk");
+                          boolean newer = wanted > mine;
+                          cleanUp(newer ? target : null);
+                          boolean ready = newer && isValid(target, wanted);
+                          ui.post(() -> {
+                              checked = true;
+                              checking = false;
+                              if (newer && !isFinishing()) showUpdate(v, target, ready);
+                          });
+                      } catch (Exception e) {
+                          ui.post(() -> checking = false);
+                      }
+                  });
+              }
+
+              private int dp(int v) {
+                  return Math.round(v * getResources().getDisplayMetrics().density);
+              }
+
+              private GradientDrawable shape(int fill, int stroke) {
+                  GradientDrawable g = new GradientDrawable();
+                  g.setColor(fill);
+                  g.setCornerRadius(dp(14));
+                  g.setStroke(dp(1), stroke);
+                  return g;
+              }
+
+              private TextView text(LinearLayout parent, String value, int size, int color) {
+                  TextView t = new TextView(this);
+                  t.setText(value);
+                  t.setTextSize(size);
+                  t.setTextColor(color);
+                  if (parent != null) parent.addView(t);
+                  return t;
+              }
+
+              private Button button(LinearLayout row, String label, int fill, int color) {
+                  Button b = new Button(this);
+                  b.setText(label);
+                  b.setTextColor(color);
+                  b.setTypeface(Typeface.DEFAULT_BOLD);
+                  b.setBackground(shape(fill, GOLD));
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(44), 1);
+                  p.setMargins(dp(5), dp(10), dp(5), 0);
+                  row.addView(b, p);
+                  return b;
+              }
+
+              private void showUpdate(JSONObject v, File target, boolean ready) {
+                  LinearLayout box = new LinearLayout(this);
+                  box.setOrientation(LinearLayout.VERTICAL);
+                  box.setPadding(dp(22), dp(16), dp(22), dp(16));
+                  box.setBackground(shape(0xF5121008, GOLD));
+                  text(box, "⬆ UPDATE AVAILABLE", 19, GOLD).setTypeface(Typeface.DEFAULT_BOLD);
+                  text(box, "Dhaka Clash 3D v" + v.optString("versionName"), 15, Color.WHITE);
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.addView(text(null, v.optString("notes"), 13, 0xFFCFC6AE));
+                  box.addView(scroll, new LinearLayout.LayoutParams(-1, dp(64)));
+                  bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+                  bar.setProgressTintList(ColorStateList.valueOf(GOLD));
+                  bar.setIndeterminateTintList(ColorStateList.valueOf(GOLD));
+                  box.addView(bar, new LinearLayout.LayoutParams(-1, dp(14)));
+                  status = text(box, ready ? "Downloaded. Ready to install." : "Tap Update to download", 12, Color.WHITE);
+                  status.setGravity(Gravity.CENTER);
+                  LinearLayout row = new LinearLayout(this);
+                  box.addView(row);
+                  cancelled = false;
+                  if (!v.optBoolean("force", false)) {
+                      button(row, "Later", Color.TRANSPARENT, GOLD).setOnClickListener(x -> {
+                          cancelled = true;
+                          waitingPermission = false;
+                          dialog.dismiss();
+                      });
+                  }
+                  action = button(row, ready ? "Install" : "Update Now", GOLD, 0xFF1A1200);
+                  apk = ready ? target : null;
+                  if (ready) bar.setProgress(100);
+                  action.setOnClickListener(x -> {
+                      if (apk != null) install();
+                      else download(v, target);
+                  });
+                  dialog = new Dialog(this);
+                  dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+                  dialog.setContentView(box);
+                  dialog.setCancelable(false);
+                  dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                  dialog.show();
+                  dialog.getWindow().setLayout(Math.min(dp(440), getResources().getDisplayMetrics().widthPixels * 9 / 10), -2);
+              }
+
+              private void download(JSONObject v, File target) {
+                  action.setEnabled(false);
+                  action.setText("Downloading…");
+                  bar.setIndeterminate(true);
+                  status.setText("Connecting…");
+                  io.execute(() -> {
+                      File part = new File(target.getPath() + ".part");
+                      try {
+                          String url = v.getString("apkUrl");
+                          if (!url.startsWith("https://github.com/")) throw new IOException("Untrusted link");
+                          HttpURLConnection c = open(url);
+                          long total = c.getContentLength(), done = 0, last = 0;
+                          try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(part)) {
+                              byte[] buf = new byte[65536];
+                              for (int n; (n = in.read(buf)) > 0; ) {
+                                  if (cancelled) throw new IOException("Cancelled");
+                                  out.write(buf, 0, n);
+                                  done += n;
+                                  if (System.currentTimeMillis() - last < 150 && done != total) continue;
+                                  last = System.currentTimeMillis();
+                                  long got = done;
+                                  ui.post(() -> progress(got, total));
+                              }
+                          }
+                          if (total > 0 && done != total) throw new IOException("Download incomplete");
+                          if (!part.renameTo(target) || !isValid(target, v.getLong("versionCode"))) {
+                              target.delete();
+                              throw new IOException("New APK is not ready yet. Try again in a few minutes");
+                          }
+                          ui.post(() -> {
+                              if (cancelled || isFinishing()) return;
+                              apk = target;
+                              progress(target.length(), target.length());
+                              action.setEnabled(true);
+                              action.setText("Install");
+                              install();
+                          });
+                      } catch (Exception e) {
+                          part.delete();
+                          ui.post(() -> {
+                              bar.setIndeterminate(false);
+                              bar.setProgress(0);
+                              status.setText("Download failed: " + e.getMessage());
+                              action.setEnabled(true);
+                              action.setText("Retry");
+                          });
+                      }
+                  });
+              }
+
+              private void progress(long done, long total) {
+                  bar.setIndeterminate(total <= 0);
+                  int pct = total > 0 ? (int) (done * 100 / total) : 0;
+                  bar.setProgress(pct);
+                  status.setText(total > 0
+                      ? String.format(Locale.US, "%d%%  •  %.1f / %.1f MB", pct, done / 1048576f, total / 1048576f)
+                      : String.format(Locale.US, "%.1f MB", done / 1048576f));
+              }
+
+              private boolean canInstall() {
+                  return Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls();
+              }
+
+              private void install() {
+                  try {
+                      if (!canInstall()) {
+                          waitingPermission = true;
+                          status.setText("Turn on \"Allow from this source\", then come back");
+                          startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+                          return;
+                      }
+                      Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", apk);
+                      startActivity(new Intent(Intent.ACTION_VIEW)
+                          .setDataAndType(uri, "application/vnd.android.package-archive")
+                          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
+                  } catch (Exception e) {
+                      status.setText("Could not open installer: " + e.getMessage());
+                  }
+              }
+
+              @Override
+              public void onResume() {
+                  super.onResume();
+                  if (waitingPermission && canInstall()) {
+                      waitingPermission = false;
+                      install();
+                  }
+                  checkForUpdate();
+              }
+
+              @Override
+              public void onDestroy() {
+                  cancelled = true;
+                  if (dialog != null) dialog.dismiss();
+                  io.shutdownNow();
+                  super.onDestroy();
+              }
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
