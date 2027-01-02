@@ -1,7 +1,7 @@
 {
-  "versionCode": 4,
-  "versionName": "1.4",
+  "versionCode": 6,
+  "versionName": "1.6",
   "apkUrl": "https://github.com/mdebrahimh365-sudo/cyber-arena-3d/releases/latest/download/DhakaClash3D.apk",
-  "notes": "Smarter bots, better airdrop, hit direction indicator, new Booyah card and in-app updates",
+  "notes": "আরও রিয়েল হাঁটাচলা, ক্যামেরা, পায়ের শব্দ ও গুলির ইফেক্ট",
   "force": false
 }

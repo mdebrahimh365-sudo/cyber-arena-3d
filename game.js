@@ -700,18 +700,25 @@ function animate(s, moving, dt, crouched) {
     s.fwd = (dx * Math.sin(s.yaw) + dz * Math.cos(s.yaw)) / gone;
     s.side = (dx * Math.cos(s.yaw) - dz * Math.sin(s.yaw)) / gone;
   }
+  s.spd = (s.spd || 0) + ((gone < 2 ? gone / Math.max(dt, 0.001) : 0) - (s.spd || 0)) * Math.min(1, dt * 8);
+  s.lag = (s.lag || 0) + (s.spd - (s.lag || 0)) * Math.min(1, dt * 3);
+  const amp = clamp(0.35 + s.spd * 0.075, 0.35, 1.1);
+  const turn = Math.atan2(Math.sin(s.yaw - (s.pyaw ?? s.yaw)), Math.cos(s.yaw - (s.pyaw ?? s.yaw))) / Math.max(dt, 0.001);
+  s.pyaw = s.yaw;
+  s.bank = (s.bank || 0) + (clamp(-turn * 0.035, -0.16, 0.16) * (s.blend || 0) - (s.bank || 0)) * Math.min(1, dt * 6);
+  if (!mine && !s.sized) s.g.scale.setScalar(s.sized = rand(0.95, 1.05)); // 74 varied heights
   // network players move in steps, so the phase also has a minimum and maximum speed
-  if (moving) s.walk += s.down ? dt * 5 : clamp((gone < 2 ? gone : 0) * (crouched ? 3.6 : 2.6), dt * 5, dt * 16);
+  if (moving) s.walk += s.down ? dt * 5 : clamp((gone < 2 ? gone : 0) * (crouched ? 3.6 : 1.65 / Math.sin(amp)), dt * 4, dt * 19);
   s.idle += dt;
   s.recoil = Math.max(0, s.recoil - dt);
   s.blend = (s.blend || 0) + ((moving ? 1 : 0) - (s.blend || 0)) * Math.min(1, dt * 10);
-  const sin = Math.sin(s.walk), stride = sin * (run ? 1 : 0.7) * s.blend;
+  const sin = Math.sin(s.walk), stride = sin * amp * s.blend;
   const gliding = s.chute.visible, air = !gliding && s.y - groundAt(s) > 0.25, dive = gliding && s.y > 35;
   s.chute.children.forEach(c => { c.visible = !dive; });
   // target pose: lean, drop, then [thigh, knee] per leg
-  let lean2 = moving ? (run ? 0.26 : 0.1) : 0.02, drop = moving ? Math.abs(Math.cos(s.walk)) * 0.075 - 0.045 : 0, z = 0;
+  let lean2 = moving ? (run ? 0.26 : 0.1) : 0.02, drop = moving ? Math.abs(Math.cos(s.walk)) * (0.03 + amp * 0.07) - (0.02 + amp * 0.035) : 0, z = 0;
   const fwd = s.fwd ?? 1, side = s.side ?? 0, reachF = (fwd < 0 ? -1 : 1) * Math.max(0.3, Math.abs(fwd));
-  let pose = [0, 1].map(i => { const k = i ? -1 : 1; return [stride * k * reachF, Math.max(0, -Math.cos(s.walk) * k) * (run ? 1.6 : 1.1) * s.blend + 0.06]; });
+  let pose = [0, 1].map(i => { const k = i ? -1 : 1; return [stride * k * reachF, Math.max(0, -Math.cos(s.walk) * k) * (0.5 + amp) * s.blend + 0.06]; });
   if (dive) lean2 = 1.25, drop = 0.2, pose = [[0.25, 0.8], [0.15, 0.9]];
   else if (gliding) lean2 = 0.1 + Math.sin(s.idle * 2) * 0.08, pose = [[-0.5, 0.8], [-0.15, 0.5]];
   else if (s.prone) lean2 = 1.45, drop = 0.2, z = -0.9, pose = [0, 1].map(i => [s.down ? (i ? -sin : sin) * 0.5 : 0.03, s.down ? Math.max(0, i ? sin : -sin) * 1.2 : 0.1]);
@@ -722,8 +729,8 @@ function animate(s, moving, dt, crouched) {
   const ease = Math.min(1, dt * 14);
   s.lean2 = (s.lean2 || 0) + (lean2 - (s.lean2 || 0)) * ease;
   s.drop = (s.drop || 0) + (drop - (s.drop || 0)) * ease;
-  s.body.rotation.set(s.lean2 - s.recoil * 0.5, s.blend * sin * 0.1 + (s.down ? sin * 0.15 : 0) + (1 - s.blend) * 0.14, (mine ? -lean * 0.3 : 0) + s.blend * sin * 0.035);
-  s.body.position.set(0, s.drop + Math.sin(s.idle * 2.2) * 0.006, z);
+  s.body.rotation.set(s.lean2 - s.recoil * 0.5 + (s.prone || gliding ? 0 : clamp((s.spd - s.lag) * 0.025, -0.12, 0.14)), s.blend * sin * 0.1 + (s.down ? sin * 0.15 : 0) + (1 - s.blend) * 0.14, (mine ? -lean * 0.3 : 0) + s.blend * sin * 0.045 + s.bank + Math.sin(s.idle * 0.6) * 0.022 * (1 - s.blend));
+  s.body.position.set(s.prone ? 0 : Math.sin(s.walk) * 0.04 * s.blend + Math.sin(s.idle * 0.6) * 0.025 * (1 - s.blend), s.drop + Math.sin(s.idle * 2.2) * 0.006, z);
   s.legs.forEach((leg, i) => {
     leg.rotation.x += (pose[i][0] - (s.prone || gliding || sliding || air ? 0 : s.body.rotation.x) - leg.rotation.x) * ease;
     leg.rotation.z = (i ? 1 : -1) * (dive ? 0.35 : s.prone ? 0.18 : 0.03 + (1 - s.blend) * 0.05) + side * sin * (i ? -0.3 : 0.3) * s.blend;
@@ -907,6 +914,7 @@ function hurt(s, amount, by) {
     me.hp += heal;
   }
   if (s === me) {
+    shake = Math.max(shake, 0.16);
     $('hurt').style.opacity = 1;
     setTimeout(() => { $('hurt').style.opacity = 0; }, 180);
   }
@@ -1099,6 +1107,7 @@ function shoot() {
     tracer(me.gun.localToWorld(new THREE.Vector3(0, 0.025, 0.96)), hit ? hit.point : camera.position.clone().addScaledVector(dir, ray.far), me.sil);
     if (!p) send({ t: 'f', a: [me.x, me.y + 1.3, me.z], b: (hit ? hit.point : camera.position.clone().addScaledVector(dir, 60)).toArray() });
     const t = hit && hit.object.userData.owner;
+    if (hit && !t && !p) burst(hit.point, 0x9a8a70, 5, 0.09, 7, 2);
     if (!t) continue;
     const h = hit.object.userData.head;
     any = true;
@@ -1349,6 +1358,7 @@ function botJump(b) {
 }
 
 /* ---------- Updates ---------- */
+const camPivot = new THREE.Vector3();
 function movePlayer(dt) {
   if (hook) return hookStep(dt);
   const fx = Math.sin(yaw), fz = Math.cos(yaw), f = sprint && !keys.y ? 1 : -keys.y, r = keys.x;
@@ -1357,8 +1367,11 @@ function movePlayer(dt) {
   const sliding = slide.t > 0, glide = sliding ? 4 + 14 * (slide.t -= dt) / 0.7 : 0;
   if (sliding) burst(me.g.position, 0xbca27a, 1, 0.22, 2, 1.5);
   if (f || r) me.emote = 0;
-  me.x += (fx * f - fz * r) * boost * dt * (sliding ? 0 : 1) + slide.dx * glide * dt;
-  me.z += (fz * f + fx * r) * boost * dt * (sliding ? 0 : 1) + slide.dz * glide * dt;
+  const ease = Math.min(1, dt * (f || r ? 11 : 15));
+  me.vx = (me.vx || 0) + ((fx * f - fz * r) * boost - (me.vx || 0)) * ease;
+  me.vz = (me.vz || 0) + ((fz * f + fx * r) * boost - (me.vz || 0)) * ease;
+  me.x += me.vx * dt * (sliding ? 0 : 1) + slide.dx * glide * dt;
+  me.z += me.vz * dt * (sliding ? 0 : 1) + slide.dz * glide * dt;
   me.yaw = yaw;
   if (state === 'drop') {
     const g = groundAt(me);
@@ -1732,13 +1745,17 @@ function updateBot(b, dt) {
   const speed = b.healing > 0 ? 0 : b.crouch ? Math.min(2.6, b.speed) : b.speed, moving = speed > 0;
   if (moving) {
     const turn = (b.detour -= dt) > 0, ox = b.x, oz = b.z;
-    b.x += (turn ? b.mz * b.dodge : b.mx) * speed * dt;
-    b.z += (turn ? -b.mx * b.dodge : b.mz) * speed * dt;
+    const k = Math.min(1, dt * 9);
+    b.vx = (b.vx || 0) + ((turn ? b.mz * b.dodge : b.mx) * speed - (b.vx || 0)) * k;
+    b.vz = (b.vz || 0) + ((turn ? -b.mx * b.dodge : b.mz) * speed - (b.vz || 0)) * k;
+    b.x += b.vx * dt;
+    b.z += b.vz * dt;
     collide(b);
     if (Math.hypot(b.x - ox, b.z - oz) < speed * dt * 0.3) b.stuck += dt;
     else b.stuck = 0;
     if (b.stuck > 0.35) b.stuck = 0, b.detour = 0.8, b.dodge = flip(), b.vy = b.vy || 6;
   }
+  if (!moving) b.vx = b.vz = 0;
   const floor = groundAt(b);
   if (b.vy || b.y > floor) {
     b.vy -= 20 * dt;
@@ -1903,7 +1920,7 @@ function frame() {
     if (state === 'wait' && (timer -= dt) <= 0) boardPlane();
     if (state === 'play' && mode === 'br') updateMatch(dt);
     if (state === 'play' && firing && !car) shoot();
-    const flying = state === 'plane', p = flying ? plane.position : me.g.position;
+    const flying = state === 'plane', p = flying ? plane.position : car ? me.g.position : camPivot.lerp(me.g.position, camPivot.distanceToSquared(me.g.position) > 9 ? 1 : Math.min(1, dt * 18));
     const dist = flying ? 26 : car ? 9 : scoped ? 2.2 : 5.5, side = flying ? 0 : 0.9;
     dir.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     camera.position.copy(p).addScaledVector(dir, -dist);
@@ -1922,6 +1939,7 @@ function frame() {
       camera.position.copy(head).addScaledVector(to, boom);
       me.g.visible = (me.alive || me.fall > 0) && !car && boom > 0.9;
     }
+    if (!flying && !car && !scoped) camera.position.y += Math.sin(me.walk * 2) * 0.035 * (me.blend || 0);
     if (shake > 0) {
       camera.position.x += rand(-1, 1) * shake * 0.4;
       camera.position.y += rand(-1, 1) * shake * 0.4;
@@ -3651,11 +3669,12 @@ function charFx(dt) {
   if (car && wet > 0.3 && state === 'play' && (gas || brake) && (wake -= dt) <= 0) wake = 0.12, spawnRipple(car.x, car.z);
   for (const b of bots) fallStep(b, dt);
   fallStep(me, dt);
-  if (state === 'play' && me.alive && !car && me.y < 0.3 && (Math.hypot(keys.x, keys.y) > 0.25 || slide.t > 0) && (foot -= dt) <= 0) {
-    foot = slide.t > 0 ? 0.05 : 0.24;
+  if (state === 'play' && me.alive && !car && me.y < 0.3 && (Math.hypot(keys.x, keys.y) > 0.25 || slide.t > 0) && (slide.t > 0 || Math.floor(me.walk / Math.PI) !== foot)) {
+    foot = Math.floor(me.walk / Math.PI);
+    if (!(slide.t > 0)) noiseAt(spatial(me.x, me.z), 0.06, rand(0.14, 0.2), rand(380, 600));
     const side = Math.sin(me.walk) > 0 ? 0.15 : -0.15, at = new THREE.Vector3(me.x + Math.cos(yaw) * side, me.y + 0.08, me.z - Math.sin(yaw) * side);
     if (wet > 0.3) spawnRipple(at.x, at.z);
-    else burst(at, 0xbca27a, slide.t > 0 ? 2 : 3, 0.09, 1.5, 0.8);
+    else burst(at, 0xbca27a, slide.t > 0 ? 1 : 3, 0.09, 1.5, 0.8);
   }
 }
 
@@ -4555,7 +4574,7 @@ if (hiGfx) {
 frame();
 
 /* ---------- Update checker (silent when offline) ---------- */
-const APP_VERSION = '1.5'; // the build overwrites this from version.json
+const APP_VERSION = '1.6'; // the build overwrites this from version.json
 const VERSION_URL = 'https://raw.githubusercontent.com/mdebrahimh365-sudo/cyber-arena-3d/main/version.json';
 const newer = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }) > 0;
 fetch(VERSION_URL + '?t=' + Date.now(), { cache: 'no-store' })
